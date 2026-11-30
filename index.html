@@ -61,33 +61,19 @@
       </div>
       <span id="save-state" class="save-state" aria-live="polite">Saved</span>
     </div>
-    <nav class="file-actions" aria-label="Project">
-      <button id="btn-new" class="btn btn-ghost">New</button>
-      <button id="btn-open" class="btn btn-ghost">Projects</button>
-      <input id="file-import" type="file" accept=".json,application/json" hidden />
-    </nav>
+    <input id="file-import" type="file" accept=".json,application/json" hidden />
     <div class="spacer"></div>
-    <div class="device">
-      <button id="btn-connect" class="btn btn-secondary">Connect device</button>
-      <div class="device-menu">
-        <button id="btn-device-menu" class="btn btn-ghost" aria-haspopup="menu" aria-expanded="false" aria-controls="device-menu" title="Self-test, calibration and connection options">Device <span class="caret" aria-hidden="true">▾</span></button>
-        <div id="device-menu" class="menu menu-right" role="menu" hidden></div>
-      </div>
-      <span id="device-status" class="pill" data-state="emulator">Emulator</span>
+    <div class="device device-menu">
+      <button id="device-status" class="pill pill-menu" data-state="emulator" aria-haspopup="menu" aria-expanded="false" aria-controls="device-menu" title="Connect a DualPanto, self-test and calibration">Emulator</button>
+      <div id="device-menu" class="menu menu-right" role="menu" hidden></div>
     </div>
     <div class="run">
-      <button id="btn-run" class="btn btn-primary" title="Ctrl/⌘ + Enter">▶ Run</button>
+      <button id="btn-run" class="btn btn-primary" title="Run the program (Ctrl/⌘ + Enter)">▶ Run</button>
     </div>
   </header>
 
   <main id="workspace" class="workspace">
     <aside id="pane-left" class="sidebar" aria-label="Project contents">
-      <div class="side-section">
-        <div class="side-head"><span>Program</span></div>
-        <button id="nav-script" class="nav-item active" title="Show the main script in the code editor">
-          <span class="file-icon" aria-hidden="true">JS</span> Script
-        </button>
-      </div>
       <div id="levels-pane" class="side-section side-levels">
         <div class="side-head">
           <span>Levels</span>
@@ -97,43 +83,30 @@
       </div>
       <button class="resize-handle resize-y" data-resize="levels" type="button" role="separator" aria-orientation="horizontal" aria-label="Resize levels and properties" title="Drag to resize levels and properties"></button>
       <div id="props" class="props" aria-label="Properties"></div>
-      <div class="side-foot muted small">
-        <div id="storage-info" class="storage-info"></div>
-      </div>
     </aside>
 
     <button class="resize-handle resize-x" data-resize="sidebar" type="button" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize sidebar"></button>
 
-    <section id="pane-center" class="center" aria-labelledby="center-title">
+    <section id="pane-center" class="center" aria-label="Level editor">
       <div class="center-head">
-        <h2 id="center-title">Level</h2>
-        <div id="area-modes" class="segmented" role="radiogroup" aria-label="Work area">
-          <button role="radio" data-area="square" aria-checked="false" title="Largest square both handles can reach (1)">Square</button>
-          <button role="radio" data-area="rhombus" aria-checked="false" title="Largest rhombus both handles can reach (2)">Rhombus</button>
-          <button role="radio" data-area="full" aria-checked="true" title="The full reachable areas of Me and It (0)">Full area</button>
-        </div>
+        <div id="tools" class="tools" role="toolbar" aria-label="Tools"></div>
         <div class="spacer"></div>
         <div id="level-opts" class="level-opts">
+          <label class="check small"><input id="opt-snap" type="checkbox" checked /> Grid</label>
+          <button id="btn-undo" class="icon-btn" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button>
+          <button id="btn-redo" class="icon-btn" title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
+        </div>
+      </div>
+      <div id="view-level" class="view">
+        <div class="level-canvas-wrap">
+          <canvas id="level-canvas" class="level-canvas" data-no-runtime-keys aria-label="Level editor"></canvas>
+          <!-- only in "Full area": square and rhombus are fixed in place -->
           <div class="zoom-group" role="group" aria-label="Zoom">
             <button id="btn-zoom-out" class="icon-btn" title="Zoom out (−)" aria-label="Zoom out">−</button>
             <button id="btn-zoom-level" class="zoom-value" title="Show the whole area">100 %</button>
             <button id="btn-zoom-in" class="icon-btn" title="Zoom in (+)" aria-label="Zoom in">＋</button>
             <button id="btn-zoom-fit" class="icon-btn" title="Zoom to selection (F)" aria-label="Zoom to selection">⤢</button>
           </div>
-          <label class="check small"><input id="opt-snap" type="checkbox" checked /> Grid 5 mm</label>
-          <button id="btn-undo" class="icon-btn" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button>
-          <button id="btn-redo" class="icon-btn" title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
-        </div>
-      </div>
-      <div id="view-level" class="view">
-        <div class="level-toolbar">
-          <div id="tools" class="tools" role="toolbar" aria-label="Tools"></div>
-          <div class="spacer"></div>
-          <button id="btn-clear-level" class="btn btn-clear" title="Remove all objects of this level (undo brings them back)">Clear</button>
-        </div>
-        <div class="level-canvas-wrap">
-          <canvas id="level-canvas" class="level-canvas" data-no-runtime-keys aria-label="Level editor"></canvas>
-          <p id="tool-hint" class="tool-hint"></p>
         </div>
       </div>
       <div id="view-empty" class="view view-empty" hidden>
@@ -147,13 +120,11 @@
     <section id="pane-right" class="right" aria-label="Code, sounds and console">
       <div id="code-pane" class="code-pane">
         <div class="pane-head">
-          <h2 id="code-title">Main script</h2>
           <div id="code-target" class="segmented" role="radiogroup" aria-label="Script">
             <button role="radio" data-code="main" aria-checked="true">Main</button>
             <button role="radio" data-code="level" aria-checked="false">Level</button>
           </div>
           <div class="spacer"></div>
-          <span id="script-hint" class="muted small">Ctrl/⌘ + Enter runs</span>
         </div>
         <div id="code" class="code">
           <div id="code-loading" class="code-loading muted">Loading editor …</div>
@@ -163,26 +134,30 @@
       <div id="bottom-pane" class="bottom-pane">
         <div class="tabs" role="tablist">
           <button class="tab active" role="tab" data-tab="sounds" aria-selected="true">Sounds</button>
+          <button class="tab" role="tab" data-tab="speech" aria-selected="false">Speech</button>
           <button class="tab" role="tab" data-tab="console" aria-selected="false">Console</button>
-          <button class="tab" role="tab" data-tab="api" aria-selected="false">API</button>
           <div class="spacer"></div>
-          <label class="check small tab-opt"><input id="opt-devicelog" type="checkbox" /> Device log</label>
-          <button id="btn-clear" class="link-btn small" title="Clear the console">Clear</button>
+          <button id="btn-help" class="icon-btn help-btn" title="API reference: everything a script can use" aria-label="API reference">?</button>
         </div>
         <div id="tab-sounds" class="tab-body sounds" role="tabpanel">
-          <div class="sound-tabs">
-            <span class="sound-tabs-label">Sounds:</span>
-            <div class="segmented" role="tablist" aria-label="Sound source">
-              <button role="tab" data-sound="library" aria-selected="true">Library</button>
-              <button role="tab" data-sound="record" aria-selected="false">Record</button>
-              <button role="tab" data-sound="tts" aria-selected="false">TTS</button>
-              <button role="tab" data-sound="upload" aria-selected="false">Upload</button>
-            </div>
+          <div class="sound-head">
+            <button id="btn-sound-back" class="btn btn-secondary btn-sm sound-back" type="button" title="Back to the sounds (Esc)" hidden><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
+            <strong id="sound-head-title" class="sound-head-title" hidden></strong>
             <div class="spacer"></div>
-            <button id="btn-add-sound" class="btn btn-secondary btn-sm" title="Upload MP3 or WAV">Add Sounds</button>
+            <div id="add-sound" class="add-sound">
+              <button id="btn-add-sound" class="btn btn-secondary btn-sm" aria-haspopup="menu" aria-expanded="false" aria-controls="add-sound-menu">+ Add sound <span class="caret" aria-hidden="true">▾</span></button>
+              <div id="add-sound-menu" class="menu menu-right" role="menu" hidden>
+                <button class="menu-item" role="menuitem" data-add="upload" title="MP3, WAV, OGG or M4A from this computer – or drop files on the list">Upload file</button>
+                <button class="menu-item" role="menuitem" data-add="record">Record</button>
+                <button class="menu-item" role="menuitem" data-add="library" title="Search sound effects on Freesound.org">Find online</button>
+              </div>
+            </div>
             <input id="file-sound" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" multiple hidden />
           </div>
-          <div class="sound-panel freesound" data-sound-panel="library">
+          <div class="sound-panel" data-sound-panel="list">
+            <ul id="sound-list" class="sound-list"></ul>
+          </div>
+          <div class="sound-panel freesound" data-sound-panel="library" hidden>
             <form id="freesound-form" class="freesound-toolbar">
               <label class="freesound-query-label">Search effects
                 <input id="freesound-query" type="search" placeholder="e.g. door slam, footsteps" autocomplete="off" />
@@ -208,7 +183,9 @@
             <label class="check small"><input id="rec-countdown" type="checkbox" checked /> Count down 3 seconds before recording</label>
             <p class="muted small">After recording, the editor opens: trim the silence, then save. At most 30 seconds.</p>
           </div>
-          <div class="sound-panel tts" data-sound-panel="tts" hidden>
+        </div>
+        <div id="tab-speech" class="tab-body sounds" role="tabpanel" hidden>
+          <div class="sound-panel tts">
             <div class="field">
               <span class="field-label">Engine</span>
               <div id="tts-engine" class="segmented" role="radiogroup" aria-label="Speech engine">
@@ -242,15 +219,14 @@
             </div>
             <p class="muted small">These settings apply to every <code>speak()</code> and every "Say on …" text of the project. One sentence can use another voice: <code>speak("…", { voice: "Name" })</code> (a downloaded voice by its name, e.g. "Cori").</p>
           </div>
-          <div class="sound-panel" data-sound-panel="upload" hidden>
-            <ul id="sound-list" class="sound-list"></ul>
-          </div>
         </div>
         <div id="tab-console" class="tab-body" role="tabpanel" hidden>
+          <div class="console-bar">
+            <label class="check small"><input id="opt-devicelog" type="checkbox" /> Device log</label>
+            <div class="spacer"></div>
+            <button id="btn-clear" class="link-btn small" title="Clear the console">Clear</button>
+          </div>
           <ol id="console-list" class="console" aria-live="polite"></ol>
-        </div>
-        <div id="tab-api" class="tab-body api" role="tabpanel" hidden>
-          <div id="api-doc" class="api-doc"></div>
         </div>
       </div>
     </section>
@@ -278,6 +254,14 @@
       <ol id="run-console-list" class="console"></ol>
     </details>
   </div>
+
+  <dialog id="dlg-help" class="dialog dialog-help" aria-labelledby="help-title">
+    <div class="dialog-head">
+      <h2 id="help-title">API reference</h2>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div id="api-doc" class="api-doc"></div>
+  </dialog>
 
   <dialog id="dlg-calibrate" class="dialog dialog-narrow">
     <div class="dialog-head">
@@ -309,8 +293,8 @@
       <h3>Folder on disk</h3>
       <p class="muted small">A project as a folder of separate files – so you can work on it together with git. Chrome or Edge on desktop.</p>
       <div class="dialog-actions">
-        <button id="btn-open-folder" class="btn btn-secondary">Open folder …</button>
-        <button id="btn-save-folder" class="btn btn-secondary">Save project to folder …</button>
+        <button id="btn-open-folder" class="btn btn-secondary">Open folder</button>
+        <button id="btn-save-folder" class="btn btn-secondary">Save project to folder</button>
         <button id="btn-reload-folder" class="btn btn-ghost" hidden>Reload from folder</button>
         <button id="btn-close-folder" class="btn btn-ghost" hidden>Disconnect folder</button>
       </div>
@@ -319,10 +303,11 @@
     <section class="dialog-section">
       <h3>Saved in the browser</h3>
       <div class="dialog-actions">
-        <button id="btn-import" class="btn btn-secondary">Import file …</button>
+        <button id="btn-import" class="btn btn-secondary">Import file</button>
         <button id="btn-export" class="btn btn-secondary">Export current project</button>
       </div>
       <ul id="project-list" class="project-list"></ul>
+      <p id="storage-info" class="storage-info"></p>
     </section>
   </dialog>
 
