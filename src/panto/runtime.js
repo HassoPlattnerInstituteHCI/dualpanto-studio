@@ -56,6 +56,7 @@ export class Runtime extends Emitter {
     this._levelScope = null;
     this._levelHandlers = [];
     this._keyHandlers = new Set();
+    this._debugButtons = new Set(); // { label, fn } from debug.button()
     this._stopHandlers = [];
     this._frameHandlers = new Set();
     this._codeLevels = new Map(); // levels defined in code via panto.defineLevel
@@ -1473,14 +1474,41 @@ export class Runtime extends Emitter {
     };
 
     /** Simple variant: listen(["start", "stop"], fn) or listen(null, fn) for everything. */
-    const listen = (commands, fn) =>
-      rt.voice.onText((text, raw, alts) => {
+    const listen = (commands, fn) => {
+      const off = rt.voice.onText((text, raw, alts) => {
         if (!commands?.length) return fn(text, raw);
         for (const alt of [raw, ...(alts ?? [])]) {
           const hit = bestMatch(alt, commands);
           if (hit) return fn(hit.option, raw);
         }
       });
+      if (!commands?.length) return off;
+      // the options become debug buttons in the run view
+      const options = [...commands];
+      rt.voice._listenOptions.add(options);
+      rt.voice._debugChanged();
+      const offOptions = timers(false).add(() => {
+        rt.voice._listenOptions.delete(options);
+        rt.voice._debugChanged();
+      });
+      return () => {
+        off();
+        offOptions();
+      };
+    };
+
+    /** Buttons in the run view (blind mode off) for testing, e.g. debug.button("Skip level", …). */
+    const debug = {
+      button(label, fn, { persistent = false } = {}) {
+        const entry = { label: String(label), fn: rt._guard(fn) };
+        rt._debugButtons.add(entry);
+        rt.emit('debug');
+        return timers(persistent).add(() => {
+          rt._debugButtons.delete(entry);
+          rt.emit('debug');
+        });
+      },
+    };
 
     const ui = {
       menu: (items, opts) => createMenu(rt, { speak, sound, onKey }, items, opts),
@@ -1532,6 +1560,7 @@ export class Runtime extends Emitter {
       wait,
       onKey,
       listen,
+      debug,
       ui,
       storage,
       state: rt.state,
