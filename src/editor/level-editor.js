@@ -750,7 +750,7 @@ export class LevelEditor {
           : { type: 'zone', shape: 'rect', x, y, w, h }];
       }
     }
-    drawWorld(this.ctx, this.view, scene, { selectedId: this.selectedId, showVertices: true, graphCursor: this.graphCursor });
+    drawWorld(this.ctx, this.view, scene, { selectedId: this.selectedId, showVertices: true, graphCursor: this.graphCursor, grid: this.snap });
     // graph tool: the edge the next click adds
     const g = this._graph;
     if (this.tool === 'graph' && g && this.graphCursor != null && g.points[this.graphCursor] && this.hover) {

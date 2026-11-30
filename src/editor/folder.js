@@ -290,7 +290,6 @@ export async function writeProjectToFolder(dir, project) {
   const meta = json({
     formatVersion: FOLDER_FORMAT,
     name: project.name,
-    startLevel: project.startLevel ?? null,
     settings: project.settings ?? {},
     levels: order,
     created: project.created ?? Date.now(),

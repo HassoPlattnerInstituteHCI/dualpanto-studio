@@ -1,5 +1,5 @@
 // API reference: TypeScript declarations for autocompletion in the code editor
-// and the human-readable reference shown in the "API" tab.
+// and the human-readable reference shown under "?" (API reference).
 
 export const API_DTS = `
 type Point = { x: number; y: number } | [number, number];
@@ -307,7 +307,7 @@ declare const panto: {
 declare const me: PantoHandle;
 declare const it: PantoHandle;
 /**
- * Speech output with the engine, voice, rate and pitch from Sounds → TTS. The promise resolves
+ * Speech output with the engine, voice, rate and pitch from the Speech tab. The promise resolves
  * when speaking is done. rate/pitch are relative to the project setting (pitch: built-in voices
  * only); voice is (part of) a voice name for this one sentence, e.g. "Samantha", or a downloaded
  * voice like "Cori".
@@ -337,6 +337,11 @@ declare function wait(ms: number): Promise<void>;
 declare function onKey(key: string, fn: (key: string, event: KeyboardEvent) => void, options?: { persistent?: boolean }): () => void;
 /** Voice commands, simple variant. listen(["start", "stop"], (command) => …), listen(null, (text) => …) */
 declare function listen(commands: string[] | null, fn: (command: string, text: string) => void): () => void;
+/** Testing aids in the run view: with blind mode off (key B), these buttons show in the column on the right. */
+declare const debug: {
+  /** debug.button("Skip level", () => panto.loadLevel("Level 2")). Returns a function that removes the button. */
+  button(label: string, fn: () => void, options?: { persistent?: boolean }): () => void;
+};
 
 /**
  * Voice input (Chrome/Edge). Patterns with placeholders, or semantic intents:
@@ -621,10 +626,13 @@ const any   = await ui.askVoice("Name?");   // voice, otherwise keyboard`)}
     <li><b>In Chrome, recognition runs on a server</b>, so the audio goes over the network and nothing works offline. <code>voice.localAvailable()</code> tells you whether this browser can recognise on the device; <code>voice.installLocal()</code> downloads the language pack, after which <code>voice.start({ local: true })</code> keeps everything on the computer. On start, the console says what applies here.</li>
   </ul>
   <p>Helpers outside of patterns: <code>parseNumber("twenty-five")</code>, <code>matchText(text, ["yes", "no"])</code>, <code>normalizeText(text)</code>. The old, simple form <code>listen(["start", "stop"], fn)</code> keeps working.</p>
+  <p><b>Testing without speaking</b> – while the program runs with blind mode off (key B), the column on the right has a button for every <code>voice.command</code>, <code>voice.intent</code> and <code>listen</code> option. A button acts as if you had said it, even without a microphone. For commands with placeholders like <code>{target}</code> it asks for the value; an intent button always fires its own intent. Your own test shortcuts go there too:</p>
+  ${code(`debug.button("Skip level", () => panto.loadLevel("Level 2"));
+debug.button("Win", () => speak("You won!"), { persistent: true });   // stays across levels`)}
 </section>
 <section>
   <h3>Sounds</h3>
-  <p>In the sidebar under "Sounds" you upload MP3 or WAV files (or drag them in). In the script you refer to them by file name. Clicking a name in the list inserts the matching line into the open script.</p>
+  <p>In the Sounds tab you add MP3 or WAV files with "+ Add sound" (or drag them in). In the script you refer to them by file name. Clicking a name in the list inserts the matching line into the open script.</p>
   ${code(`sound.play("hit.wav");
 const music = sound.play("background.mp3", { volume: 0.3, loop: true });
 music.stop();
