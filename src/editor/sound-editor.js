@@ -4,6 +4,7 @@
 // audio files.
 
 import { h } from './dom.js';
+import { ask } from './dialogs.js';
 
 const MAX_UNDO = 30;
 const SILENCE = 0.05; // "Trim silence": quieter than 5 % of the loudest part
@@ -289,8 +290,9 @@ export async function openSoundEditor({ name, blob, onSave, onSaveCopy, title, s
     }
   }
 
-  function close(force = false) {
-    if (!force && state.dirty && !confirm(unsaved ? 'Discard this recording?' : 'Discard the changes to this sound?')) return;
+  async function close(force = false) {
+    if (!force && state.dirty && !(await ask(unsaved ? 'Discard this recording?' : 'Discard the changes to this sound?', { ok: 'Discard', danger: true }))) return;
+    if (!dlg.isConnected) return; // closed twice while asking
     stop();
     cancelAnimationFrame(play.raf);
     ctx.close();

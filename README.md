@@ -74,8 +74,8 @@ Notes:
 
 ## Layout
 
-- **Top bar:** project switcher (the name with ▾: rename, new project, all projects – later it will list all projects directly), save state, New and Projects. On the right: Connect device, the Device menu (self-test, calibration, "Reset on connect", "Boundary wall on start"), the device status and ▶ Run.
-- **Left:** the program's main script, the levels as a slide overview (thumbnails, numbered) and, below them, the properties of the selected level or object.
+- **Top bar:** project switcher (the name with ▾: the 8 most recently changed projects saved in the browser to switch to, rename, new project, all projects), save state, New and Projects. On the right: Connect device, the Device menu (self-test, calibration, "Reset on connect", "Boundary wall on start"), the device status and ▶ Run.
+- **Left:** the levels as a slide overview (thumbnails, numbered) and, below them, the properties of the selected level or object.
 - **Center:** the level canvas with the tools, Clear, zoom, grid and undo/redo. "Square", "Rhombus" and "Full area" choose the level's work area (see below).
 - **Right:** the code editor on top ("Main" or the selected level's script), below it the tabs Sounds, Console and API.
 - The three columns and the two vertical splits are **resizable**: drag the dividers. The sizes are remembered in the browser.

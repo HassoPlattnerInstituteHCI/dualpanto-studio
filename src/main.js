@@ -31,6 +31,7 @@ import {
 } from './panto/piper.js';
 import { API_DTS, API_HTML } from './editor/api-docs.js';
 import { FREESOUND_API_TOKEN } from './editor/freesound-config.js';
+import { ask, askText } from './editor/dialogs.js';
 
 /** Shown in the console at startup – makes it obvious when the browser serves an old copy. */
 export const BUILD = '2026-10-22 · new layout';
@@ -215,9 +216,6 @@ function renderSidebar() {
   const p = app.project;
   const list = $('#level-list');
   list.replaceChildren();
-  const mainOpen = app.codeTarget === 'main';
-  $('#nav-script').classList.toggle('active', mainOpen);
-  $('#nav-script').setAttribute('aria-current', mainOpen ? 'true' : 'false');
   const start = p.startLevel ?? p.levels[0]?.name;
   p.levels.forEach((level, i) => {
     const active = app.levelId === level.id;
@@ -337,8 +335,8 @@ function duplicateLevel(level) {
   selectLevel(copy.id);
 }
 
-function deleteLevel(level) {
-  if (!confirm(`Delete level "${level.name}"?`)) return;
+async function deleteLevel(level) {
+  if (!(await ask(`Delete level "${level.name}"?`, { ok: 'Delete', danger: true }))) return;
   const i = app.project.levels.indexOf(level);
   app.project.levels = app.project.levels.filter((l) => l !== level);
   app.code?.forget(fileKey(level));
@@ -384,7 +382,7 @@ async function openFolder(handle) {
     const dir = handle ?? (await pickFolder());
     if (!(await ensurePermission(dir))) return log('warn', 'Access to the folder was not allowed.');
     if (await hasProjectFile(dir)) return void (await connectFolder(dir));
-    if (!confirm(`There is no project in "${dir.name}" yet.\n\nSave "${app.project.name}" there?`)) return;
+    if (!(await ask(`There is no project in "${dir.name}" yet.\n\nSave "${app.project.name}" there?`, { ok: 'Save here' }))) return;
     await connectFolder(dir, { read: false });
     await saveToFolder();
   } catch (e) {
@@ -688,7 +686,7 @@ async function downloadPiper(v) {
 }
 
 async function removePiper(v) {
-  if (!confirm(`Remove the voice "${v.label}" from this browser? It can be downloaded again any time.`)) return;
+  if (!(await ask(`Remove the voice "${v.label}" from this browser? It can be downloaded again any time.`, { ok: 'Remove', danger: true }))) return;
   await removePiperVoice(v.id);
   log('info', `Voice "${v.label}" removed from this browser.`);
   renderTts();
@@ -967,7 +965,7 @@ async function finishRecording() {
 }
 
 async function removeSound(a) {
-  if (!confirm(`Delete sound "${a.name}"?`)) return;
+  if (!(await ask(`Delete sound "${a.name}"?`, { ok: 'Delete', danger: true }))) return;
   if (app.preview?.id === a.id) {
     app.preview.audio.pause();
     app.preview = null;
@@ -1006,6 +1004,18 @@ async function syncAssetList() {
 
 // ---------------------------------------------------------------------------
 // level properties panel
+
+/**
+ * Top of the properties panel: a small caption ("LEVEL", "WALL") with the action button on the
+ * right, and below it the name as a large title that is edited in place.
+ */
+function propsTitle(caption, input, action, hint) {
+  input.classList.add('props-name-input');
+  input.setAttribute('aria-label', `${caption} name`);
+  return h('div', { class: 'props-title' },
+    h('div', { class: 'side-head props-caption' }, h('span', {}, caption), action),
+    h('label', { class: 'props-name', title: hint ?? '' }, input, h('span', { class: 'props-name-edit', 'aria-hidden': 'true' }, '✎')));
+}
 
 /** One label/value row of the compact properties grid; the hint shows on hover. */
 function propRow(label, value, hint) {
@@ -1116,18 +1126,35 @@ function renderProps(obj) {
       renderSidebar();
     });
     const sp = level.spawn ?? {};
+    /** Small number field for one coordinate; the value is kept inside the work area like a drag. */
+    const coordInput = (k, axis, label) => {
+      const input = h('input', { type: 'number', class: 'coord-input', step: 1, value: Math.round(sp[k][axis]),
+        title: `${label} start ${axis} in mm`, 'aria-label': `${label} start ${axis} in mm` });
+      input.addEventListener('change', () => {
+        const v = parseFloat(input.value);
+        if (Number.isFinite(v)) {
+          ed.snapshot();
+          sp[k] = ed._snap({ ...sp[k], [axis]: v }, false);
+          // live: saves and redraws without rebuilding this panel, so Tab to the next field still works
+          ed.onChange?.({ live: true });
+          ed.draw();
+          refreshThumbs();
+        }
+        input.value = Math.round(sp[k][axis]);
+      });
+      return input;
+    };
     const spawnInfo = (k, label) =>
       sp[k]
-        ? h('span', { class: 'spawn-row' }, `${label} ${Math.round(sp[k].x)}, ${Math.round(sp[k].y)}`,
+        ? h('span', { class: 'spawn-row' }, label, coordInput(k, 'x', label), coordInput(k, 'y', label),
           h('button', { class: 'link-btn', title: `Remove the start of ${label}`, 'aria-label': `Remove the start of ${label}`,
             onclick: () => { ed.snapshot(); delete level.spawn[k]; ed.changed(); renderProps(null); } }, '×'))
         : h('span', { class: 'spawn-row muted', title: `Set it with the tool "Start ${label}"` }, `${label} –`);
+    const test = h('button', { class: 'btn btn-secondary btn-sm', title: 'Run the program starting at this level',
+      onclick: () => run({ startLevel: level.name }) }, '▶ Test');
     panel.append(
-      h('div', { class: 'props-head' },
-        h('h3', {}, 'Level'),
-        h('button', { class: 'btn btn-secondary btn-sm', onclick: () => run({ startLevel: level.name }) }, '▶ Test')),
+      propsTitle('Level', name, test, 'The name of the level; scripts load it by this name.'),
       h('div', { class: 'props-grid' },
-        ...propRow('Name', name),
         ...propRow('Says', intro),
         ...propRow('Start', [spawnInfo('me', 'Me'), spawnInfo('it', 'It')]),
         ...propRow('', h('label', { class: 'check' }, start, 'Load first'))),
@@ -1156,12 +1183,9 @@ function renderProps(obj) {
     }
     before = nameIn.value;
   });
-  panel.append(h('div', { class: 'props-head' },
-    h('h3', {}, typeLabel),
-    h('button', { class: 'btn btn-danger btn-sm', onclick: () => ed.deleteSelected() }, 'Delete')));
+  const del = h('button', { class: 'btn btn-danger btn-sm', onclick: () => ed.deleteSelected() }, 'Delete');
   const grid = h('div', { class: 'props-grid' });
-  panel.append(grid);
-  grid.append(...propRow('Name', nameIn, 'The script finds the object by this name.'));
+  panel.append(propsTitle(typeLabel, nameIn, del, 'The script finds the object by this name.'), grid);
 
   const check = (label, key, hint, def = false) => {
     const c = h('input', { type: 'checkbox', checked: obj[key] ?? def });
@@ -1501,14 +1525,14 @@ function queueDebugPanel() {
 
 /**
  * Text that matches a voice.command pattern: the first of "(a|b)", and placeholders like
- * {target} asked for with a prompt. null if cancelled.
+ * {target} asked for in a dialog. null if cancelled.
  */
-function textForPattern(pattern) {
+async function textForPattern(pattern) {
   let text = '';
   for (const part of String(pattern).split(/(\{[^}]*\}|\([^)]*\))/).filter(Boolean)) {
     if (part.startsWith('{') && part.endsWith('}')) {
       const [name, type = 'text'] = part.slice(1, -1).split(':').map((x) => x.trim());
-      const value = window.prompt(`"${pattern}"\nValue for ${name}${type === 'text' ? '' : ` (${type})`}:`);
+      const value = await askText(`"${pattern}"\nValue for ${name}${type === 'text' ? '' : ` (${type})`}:`, { ok: 'Say it' });
       if (value == null) return null;
       text += value;
     } else if (part.startsWith('(') && part.endsWith(')')) {
@@ -1529,8 +1553,8 @@ function renderDebugPanel() {
   if (v) {
     for (const c of v._commands) {
       if (c.fallback) continue; // "*" catches anything – nothing to press
-      voice.push(button(c.raw, () => {
-        const text = textForPattern(c.raw);
+      voice.push(button(c.raw, async () => {
+        const text = await textForPattern(c.raw);
         if (text != null) v.simulate(text);
       }, c.slots.length ? 'Asks for the placeholder values' : `Says "${textForPatternPreview(c.raw)}"`));
     }
@@ -1876,7 +1900,7 @@ function openProjectsDialog() {
             h('button', {
               class: 'icon-btn', title: 'Delete', 'aria-label': `Delete ${p.name}`,
               onclick: async () => {
-                if (!confirm(`Delete project "${p.name}" permanently?`)) return;
+                if (!(await ask(`Delete project "${p.name}" permanently?`, { ok: 'Delete', danger: true }))) return;
                 app.projects = app.projects.filter((x) => x !== p);
                 saveAll(app.projects);
                 await deleteProjectAssets(p.id).catch(() => {});
@@ -1891,18 +1915,43 @@ function openProjectsDialog() {
 }
 
 // ---------------------------------------------------------------------------
-// project switcher (top bar). For now it lists the open project; later all of them.
+// project switcher (top bar): the open project, recent ones, rename, new, all projects
 
 function renderProjectName() {
   $('#project-name').textContent = app.project.name;
 }
 
+/** Renames in place: the name in the top bar becomes a text field. Enter or leaving it saves, Esc cancels. */
 function renameProject() {
-  const name = prompt('Project name', app.project.name);
-  if (name == null) return;
-  app.project.name = name.trim() || 'Untitled';
-  renderProjectName();
-  scheduleSave();
+  toggleProjectMenu(false);
+  const btn = $('#project-switch');
+  if (btn.hidden) return; // already renaming
+  const input = h('input', { type: 'text', class: 'project-rename', value: app.project.name, maxlength: 80, 'aria-label': 'Project name' });
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    if (save && name && name !== app.project.name) {
+      app.project.name = name;
+      renderProjectName();
+      scheduleSave();
+    }
+    input.remove();
+    btn.hidden = false;
+    btn.focus();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    finish(e.key === 'Enter');
+  });
+  input.addEventListener('blur', () => finish(true));
+  btn.hidden = true;
+  btn.after(input);
+  input.focus();
+  input.select();
 }
 
 function toggleProjectMenu(open = $('#project-menu').hidden) {
@@ -1913,12 +1962,21 @@ function toggleProjectMenu(open = $('#project-menu').hidden) {
     btn.setAttribute('aria-expanded', 'false');
     return;
   }
-  const item = (label, onclick, mark = '') =>
+  const item = (label, onclick, mark = '', meta = '') =>
     h('button', { class: 'menu-item', role: 'menuitem', onclick: () => { toggleProjectMenu(false); onclick(); } },
-      h('span', { class: 'check-mark', 'aria-hidden': 'true' }, mark), label);
+      h('span', { class: 'check-mark', 'aria-hidden': 'true' }, mark), label,
+      meta ? h('span', { class: 'menu-meta' }, meta) : null);
+  // the most recently changed projects saved in this browser; the rest are under "All projects"
+  const RECENT = 8;
+  const changed = (p) => new Date(p.updated).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
+  const recent = app.projects
+    .filter((p) => p.id !== app.project.id)
+    .sort((a, b) => new Date(b.updated) - new Date(a.updated))
+    .slice(0, RECENT);
   menu.replaceChildren(
     h('div', { class: 'menu-label' }, 'Projects'),
     item(app.project.name, () => {}, '✓'),
+    ...recent.map((p) => item(p.name, () => openProject(p), '', changed(p))),
     h('div', { class: 'menu-sep', role: 'separator' }),
     item('Rename …', renameProject),
     item('New project …', openNewDialog),
@@ -1985,7 +2043,6 @@ async function init() {
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on);
     }
-    $('#tool-hint').textContent = TOOLS.find((t) => t.key === key).hint;
   };
   app.levelEditor = new LevelEditor({
     canvas: $('#level-canvas'),
@@ -2012,7 +2069,6 @@ async function init() {
   $('#btn-zoom-out').addEventListener('click', () => app.levelEditor.zoomBy(1 / 1.25));
   $('#btn-zoom-level').addEventListener('click', () => app.levelEditor.resetView());
   $('#btn-zoom-fit').addEventListener('click', () => app.levelEditor.zoomToFit());
-  $('#tool-hint').textContent = TOOLS[0].hint;
   $('#opt-snap').addEventListener('change', (e) => {
     app.levelEditor.snap = e.target.checked; // also shows or hides the grid
     app.levelEditor.draw();
@@ -2026,10 +2082,10 @@ async function init() {
   };
   app.levelEditor.onAreaKey = setAreaMode;
   for (const b of document.querySelectorAll('#area-modes button')) b.addEventListener('click', () => setAreaMode(b.dataset.area));
-  $('#btn-clear-level').addEventListener('click', () => {
+  $('#btn-clear-level').addEventListener('click', async () => {
     const level = currentLevel();
     if (!level?.objects.length) return;
-    if (!confirm(`Remove all ${level.objects.length} objects from "${level.name}"? Undo brings them back.`)) return;
+    if (!(await ask(`Remove all ${level.objects.length} objects from "${level.name}"? Undo brings them back.`, { ok: 'Remove all', danger: true }))) return;
     app.levelEditor.clearObjects();
   });
 
@@ -2116,7 +2172,6 @@ async function init() {
     }
   });
   $('#calibrate-cancel').addEventListener('click', () => $('#dlg-calibrate').close());
-  $('#nav-script').addEventListener('click', () => selectCode('main'));
   for (const b of document.querySelectorAll('#code-target button')) b.addEventListener('click', () => selectCode(b.dataset.code));
   $('#btn-add-level').addEventListener('click', addLevel);
   $('#btn-add-level-empty').addEventListener('click', addLevel);

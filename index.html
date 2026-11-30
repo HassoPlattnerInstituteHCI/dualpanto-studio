@@ -82,12 +82,6 @@
 
   <main id="workspace" class="workspace">
     <aside id="pane-left" class="sidebar" aria-label="Project contents">
-      <div class="side-section">
-        <div class="side-head"><span>Program</span></div>
-        <button id="nav-script" class="nav-item active" title="Show the main script in the code editor">
-          <span class="file-icon" aria-hidden="true">JS</span> Script
-        </button>
-      </div>
       <div id="levels-pane" class="side-section side-levels">
         <div class="side-head">
           <span>Levels</span>
@@ -120,7 +114,7 @@
             <button id="btn-zoom-in" class="icon-btn" title="Zoom in (+)" aria-label="Zoom in">＋</button>
             <button id="btn-zoom-fit" class="icon-btn" title="Zoom to selection (F)" aria-label="Zoom to selection">⤢</button>
           </div>
-          <label class="check small"><input id="opt-snap" type="checkbox" checked /> Grid 5 mm</label>
+          <label class="check small"><input id="opt-snap" type="checkbox" checked /> Grid</label>
           <button id="btn-undo" class="icon-btn" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button>
           <button id="btn-redo" class="icon-btn" title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
         </div>
@@ -133,7 +127,6 @@
         </div>
         <div class="level-canvas-wrap">
           <canvas id="level-canvas" class="level-canvas" data-no-runtime-keys aria-label="Level editor"></canvas>
-          <p id="tool-hint" class="tool-hint"></p>
         </div>
       </div>
       <div id="view-empty" class="view view-empty" hidden>
