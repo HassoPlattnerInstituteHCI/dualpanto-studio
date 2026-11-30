@@ -5,6 +5,7 @@ import { Emitter } from './emitter.js';
 import {
   BAUD_RATE, REVISION, SUPPORTED_REVISIONS, GRAPH_REVISION, MSG, CONTROL, PANTO_BOTH, TRACKED,
   PacketParser, build, obstaclePackets, graphPackets, withPacketId, decodePosition, decodeGraphState, decodePidCalibration, decodeText,
+  decodeContactCalibration, decodeHomingEnded, MOVE_RESULTS,
 } from './protocol.js';
 import { EMBER_AREAS } from './areas.js';
 
@@ -226,8 +227,20 @@ export class SerialDevice extends Emitter {
         this.emit('pidCalibrated', decodePidCalibration(view));
         break;
       }
+      case MSG.CONTACT_CALIBRATION_ENDED: {
+        if (view.byteLength < 10) break;
+        this.emit('contactCalibrated', decodeContactCalibration(view));
+        break;
+      }
+      case MSG.HOMING_ENDED: {
+        if (view.byteLength < 2) break;
+        this.emit('homingEnded', decodeHomingEnded(view));
+        break;
+      }
       case MSG.TRANSITION_ENDED:
-        this.emit('transitionEnded', view.byteLength ? view.getUint8(0) : 0);
+        // second argument: 'landed', 'timedOut' or 'offPath' (older firmware sends no result: 'landed')
+        this.emit('transitionEnded', view.byteLength ? view.getUint8(0) : 0,
+          view.byteLength > 1 ? MOVE_RESULTS[view.getUint8(1)] ?? 'unknown' : 'landed');
         break;
       case MSG.PACKET_ACK: {
         const id = view.getUint8(0);
@@ -456,6 +469,25 @@ export class SerialDevice extends Emitter {
     this._send(build.calibratePid(index));
   }
 
+  /**
+   * Lets the device find the stiffness and damping of walls and the freeze where the handle is now (CALIBRATE_CONTACT,
+   * about 20 s). Each handle reports with a "contactCalibrated" event. Any motor, freeze, free or contact parameters
+   * message cancels it.
+   */
+  calibrateContact(index = PANTO_BOTH) {
+    this._send(build.calibrateContact(index));
+  }
+
+  /** Stiffness and damping of walls and the freeze until the next restart; negative values: hardware config. */
+  setContactParameters(index, { stiffness = -1, damping = -1, maxAddedDamping = -1 } = {}) {
+    this._sendTracked(build.contactParameters(index, stiffness, damping, maxAddedDamping));
+  }
+
+  /** Homing (HOME): pushes the handle into the gap at the front and corrects the encoders. Each handle reports with a "homingEnded" event (homed | failed | canceled | unsupported). */
+  home(index = PANTO_BOTH) {
+    this._send(build.home(index));
+  }
+
   // ---- haptic graphs (protocol revision 7) ---------------------------------
   get supportsGraphs() {
     return (this.revision ?? REVISION) >= GRAPH_REVISION;
@@ -507,5 +539,6 @@ const TYPE_NAMES = {
   [MSG.ENABLE_GRAPH]: 'ENABLE_GRAPH',
   [MSG.DISABLE_GRAPH]: 'DISABLE_GRAPH',
   [MSG.SET_GRAPH_SINKS]: 'SET_GRAPH_SINKS',
+  [MSG.CONTACT_PARAMETERS]: 'CONTACT_PARAMETERS',
 };
 const typeName = (t) => TYPE_NAMES[t] ?? '0x' + t.toString(16);

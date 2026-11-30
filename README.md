@@ -275,6 +275,15 @@ A red box with the error message, file and line appears at the top (done by a sm
 
 **Calibration** (Device menu, with a DualPanto connected):
 
+- **Calibration …** opens the calibration overlay, which takes the whole window like the run view: the live panto view on the left (working areas, the handles where they are with a short trail, the move targets, positions in device coordinates), the steps on the right, grouped into done, now and next, with the log below. "Run calibration" runs these steps in order; each one can also run on its own, and a running step can be skipped or the whole run stopped (that releases the motors). Pick the handles (Me, It), the number of random targets per handle and the time per move.
+  1. **Homing** (0xAE, reply 0x96). Each handle pushes back into the gap at the front of the device (its zero position) and the firmware corrects the encoders; the log shows the correction per arm. About 5 s from in front of the gap, up to 40 s from far away. Firmware that can't home answers "not supported" and the step is skipped; firmware without the command doesn't answer and the step is skipped after 90 s. Device → **Home handles …** runs the homing on its own.
+  2. **Move test** (0x90/0x93): each handle, one after the other, moves to random targets inside its working area. Targets stay at least 15 mm from the edge and 60 mm in front of the motors. The result of each move is logged (landed, timed out, left the path) with the time and how far off it ended.
+  3. **PID tuning** (0xAB/0x94), as with "Tune motors".
+  4. **Damping** (0xAD/0x95): each handle moves to the middle (100 mm in front of the motors), then the device finds the stiffness and damping of walls and the freeze, about 20 s per handle, saved on the device. Under "Set damping by hand", stiffness, damping and max added damping can be tried per handle (0xAC, until restart).
+  5. **Boundary drive**: listed only, not implemented in the firmware yet.
+
+  A failed homing or move test stops the run, since the later steps would move handles that aren't where the device thinks or don't follow their motors. PID and damping are independent of each other. The log includes the device messages (Copy puts it on the clipboard). Esc or Close goes back to the editor; during a run it asks first and then stops the calibration.
+
 - **Calibrate handle direction** (protocol 0xA5): point both handles in their reference direction and confirm; that direction becomes the reference. It does not change the position.
 - **Tune motors** (0xAB, firmware with protocol revision 7): the device moves both handles on its own for up to about 4 minutes and tunes the P and D gains of the linkage motors, then reports the result in the console (0x94). Let go of the handles; starting a program cancels it. The tuned gains are saved on the device.
 - **Update firmware** opens the [DualPanto web uploader](https://hassoplattnerinstitutehci.github.io/dualpanto-web-uploader/), which flashes a prebuilt firmware of any dualpantoframework branch from the browser. The studio needs protocol revision 6 or 7; haptic graphs and motor tuning need 7 (e.g. `feature/haptic-graph-sinks`).

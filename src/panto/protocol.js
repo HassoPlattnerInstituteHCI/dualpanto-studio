@@ -26,6 +26,8 @@ export const MSG = Object.freeze({
   DEBUG_LOG: 0x20,
   TRANSITION_ENDED: 0x93, // sent by the device although it is in the host range
   PID_CALIBRATION_ENDED: 0x94, // revision 7
+  CONTACT_CALIBRATION_ENDED: 0x95, // revision 7
+  HOMING_ENDED: 0x96, // revision 7; homing itself isn't implemented in the firmware yet (result 0x03)
   // host -> device
   SYNC_ACK: 0x80,
   HEARTBEAT_ACK: 0x81,
@@ -44,6 +46,9 @@ export const MSG = Object.freeze({
   FREE: 0xa9,
   SPEED_CONTROL: 0xaa,
   CALIBRATE_PID: 0xab, // revision 7
+  CONTACT_PARAMETERS: 0xac, // revision 7, tracked
+  CALIBRATE_CONTACT: 0xad, // revision 7
+  HOME: 0xae, // revision 7; answered with HOMING_ENDED
   // haptic graphs, revision 7
   CREATE_GRAPH: 0xb0,
   ADD_GRAPH_NODES: 0xb1,
@@ -71,6 +76,7 @@ export const TRACKED = new Set([
   MSG.ENABLE_GRAPH,
   MSG.DISABLE_GRAPH,
   MSG.SET_GRAPH_SINKS,
+  MSG.CONTACT_PARAMETERS,
 ]);
 
 export const GRAPH_NODE_ENTRY = 0x01;
@@ -195,6 +201,16 @@ export const build = {
   calibratePanto: () => encodePacket(MSG.CALIBRATE_PANTO),
   /** Revision 7: automatic tuning of the linkage motors' P and D gains, up to ~4 min; ends with PID_CALIBRATION_ENDED. */
   calibratePid: (index) => encodePacket(MSG.CALIBRATE_PID, new PayloadWriter(1).u8(index).bytes()),
+  /**
+   * Stiffness and damping of walls and the freeze, until the next restart. A negative value goes back to the
+   * hardware config (max added damping: back to its default).
+   */
+  contactParameters: (index, stiffness, damping, maxAddedDamping) =>
+    encodePacket(MSG.CONTACT_PARAMETERS, new PayloadWriter(13).u8(index).f32(stiffness).f32(damping).f32(maxAddedDamping).bytes()),
+  /** Searches the contact stiffness and damping where the handle is now, ~20 s; ends with CONTACT_CALIBRATION_ENDED. */
+  calibrateContact: (index) => encodePacket(MSG.CALIBRATE_CONTACT, new PayloadWriter(1).u8(index).bytes()),
+  /** Homing; ends with one HOMING_ENDED per handle. */
+  home: (index) => encodePacket(MSG.HOME, new PayloadWriter(1).u8(index).bytes()),
 };
 
 /**
@@ -315,6 +331,21 @@ export function decodePidCalibration(view) {
   const result = ['calibrated', 'failed', 'canceled'][view.getUint8(1)] ?? 'unknown';
   return { index: view.getUint8(0), result, p: view.getFloat32(2, false), i: view.getFloat32(6, false), d: view.getFloat32(10, false) };
 }
+
+/** Decodes CONTACT_CALIBRATION_ENDED: panto index (u8), result (u8: 0 calibrated, 1 failed, 2 canceled), stiffness, damping (f32). */
+export function decodeContactCalibration(view) {
+  const result = ['calibrated', 'failed', 'canceled'][view.getUint8(1)] ?? 'unknown';
+  return { index: view.getUint8(0), result, stiffness: view.getFloat32(2, false), damping: view.getFloat32(6, false) };
+}
+
+/** Decodes HOMING_ENDED: panto index (u8), result (u8: 0 homed, 1 failed, 2 canceled, 3 not supported). */
+export function decodeHomingEnded(view) {
+  const result = ['homed', 'failed', 'canceled', 'unsupported'][view.getUint8(1)] ?? 'unknown';
+  return { index: view.getUint8(0), result };
+}
+
+/** Results of TRANSITION_ENDED (second payload byte). */
+export const MOVE_RESULTS = ['landed', 'timedOut', 'offPath'];
 
 export function decodeText(payload) {
   let end = payload.indexOf(0);

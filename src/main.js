@@ -20,6 +20,7 @@ import {
 import { createCodeEditor } from './editor/code-editor.js';
 import { h } from './editor/dom.js';
 import { openSoundEditor } from './editor/sound-editor.js';
+import { openCalibrationPage } from './editor/calibration-page.js';
 import { Recorder, recordingSupported, microphones, micErrorText } from './editor/recorder.js';
 import { LevelEditor, TOOLS } from './editor/level-editor.js';
 import { Stage } from './editor/stage.js';
@@ -1609,6 +1610,8 @@ function toggleDeviceMenu(open = $('#device-menu').hidden) {
   menu.replaceChildren(...[
     h('div', { class: 'menu-label' }, 'Device'),
     item('Self-test', runSelfTest, { title: 'Create and enable a single test wall' }),
+    item('Home handles …', homeHandles, { disabled: !serial, title: 'Push both handles into the gap at the front and correct the encoders' }),
+    item('Calibration …', openCalibration, { disabled: !serial, title: 'Homing, move test, PID tuning and damping, step by step' }),
     item('Calibrate handle direction …', calibrateDirection, { disabled: !serial }),
     item('Tune motors …', tuneMotors, { disabled: !serial?.canTuneMotors }),
     item('Calibrate handle position …', calibratePosition, { title: 'Needs the separate calibration firmware' }),
@@ -1651,6 +1654,41 @@ function confirmCalibration(title, text, go, cancel = 'Cancel') {
     dlg.onclose = () => done(false);
     dlg.showModal();
   });
+}
+
+/** The calibration page: automatic calibration step by step (editor/calibration-page.js). */
+function openCalibration() {
+  if (!app.device?.connected) return;
+  stopRun();
+  openCalibrationPage({ device: app.device, log });
+}
+
+async function homeHandles() {
+  const ok = await confirmCalibration('Home handles',
+    'Let go of the handles and keep the workspace free. Both handles push back into the gap at the front of the device, then the encoders are corrected. Takes about 5 s from in front of the gap, up to 40 s from far away.',
+    'Home');
+  const device = app.device;
+  if (!ok || !device?.connected) return;
+  stopRun();
+  const pending = new Set([0, 1]);
+  const names = ['Me', 'It'];
+  const done = () => {
+    off();
+    clearTimeout(timer);
+  };
+  const off = device.on('homingEnded', ({ index, result }) => {
+    if (!pending.delete(index)) return;
+    if (result === 'homed') log('ok', `${names[index] ?? index} homed (the correction is in the device log).`);
+    else if (result === 'unsupported') log('warn', 'This firmware can\'t home.');
+    else log('error', `${names[index] ?? index}: homing ${result}${result === 'failed' ? ', the encoders are as before. Is the handle near the gap, and the gap free?' : '.'}`);
+    if (!pending.size) done();
+  });
+  const timer = setTimeout(() => {
+    done();
+    if (pending.size) log('warn', 'No answer to the homing: this firmware doesn\'t know the command (0xAE).');
+  }, 90_000);
+  log('info', 'Homing both handles …');
+  device.home();
 }
 
 async function calibrateDirection() {

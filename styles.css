@@ -505,6 +505,96 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .project-open { flex: 1; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 0; background: none; cursor: pointer; }
 .project-open span { font-size: 12px; }
 
+/* ---------- calibration overlay (editor/calibration-page.js), laid out like the run view ---------- */
+.cal-overlay { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; background: var(--stage-bg); }
+.cal-bar { gap: 10px; }
+.cal-bar .btn:disabled { opacity: 0.5; cursor: default; }
+.cal-settings { display: flex; align-items: center; gap: 14px; margin-left: 10px; padding-left: 14px; border-left: 1px solid var(--border); }
+.cal-setting { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); white-space: nowrap; }
+.cal-setting label { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); cursor: pointer; }
+.cal-overlay input[type='checkbox'] { accent-color: var(--accent); }
+.cal-num { width: 64px; height: 28px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel-2); color: var(--fg); }
+.cal-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); }
+
+/* left: live panto view */
+.cal-view-wrap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; overflow: hidden; }
+.cal-view { display: block; border-radius: 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.cal-legend { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted); }
+.cal-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.cal-me { background: var(--c-me); }
+.cal-it { background: var(--c-it); margin-left: 8px; }
+.cal-cross { margin-left: 8px; font-size: 11px; }
+.cal-ring { margin-left: 8px; width: 10px; height: 10px; border-radius: 50%; border: 1.5px dashed var(--fg-muted); display: inline-block; }
+.cal-readout {
+  position: absolute; top: 10px; left: 12px; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: 8px;
+  font: 12px/1.4 var(--font-mono); background: color-mix(in srgb, var(--panel) 85%, transparent); pointer-events: none;
+}
+.cal-readout-me { color: var(--c-me); }
+.cal-readout-it { color: var(--c-it); }
+.cal-readout .muted { font: 10.5px var(--font-ui); }
+
+/* right: steps (done, now, next) and the log */
+.cal-side { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--border); }
+.cal-hint { flex: none; margin: 0; padding: 12px 16px; font-size: 12.5px; line-height: 1.45; color: var(--fg-muted); border-bottom: 1px solid var(--border); }
+.cal-steps { flex: 1; min-height: 120px; list-style: none; margin: 0; padding: 4px 16px 16px; overflow: auto; }
+.cal-phase { margin: 14px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); }
+.cal-step[data-phase='current'] .cal-phase { color: var(--accent); }
+.cal-card { margin-bottom: 6px; padding: 9px 12px; border: 1px solid var(--border); border-left-width: 3px; border-radius: 10px; background: var(--panel-2); }
+.cal-step[data-status='passed'] .cal-card { border-left-color: var(--ok); }
+.cal-step[data-status='warning'] .cal-card { border-left-color: var(--warn); }
+.cal-step[data-status='failed'] .cal-card { border-left-color: var(--danger); }
+.cal-step[data-phase='current'] .cal-card { border-color: var(--accent); border-left-color: var(--accent); background: var(--accent-soft); padding: 12px 14px; }
+.cal-step[data-phase='next'] .cal-card { opacity: 0.75; }
+.cal-step[data-status='unavailable'] .cal-card { opacity: 0.5; }
+.cal-step-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.cal-step-num {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 11px/1 var(--font-mono); background: var(--border); color: var(--fg-muted);
+}
+.cal-step[data-status='passed'] .cal-step-num { background: var(--ok); color: #fff; }
+.cal-step[data-status='failed'] .cal-step-num { background: var(--danger); color: #fff; }
+.cal-step[data-phase='current'] .cal-step-num { background: var(--accent); color: var(--accent-fg); }
+.cal-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--border); color: var(--fg-muted); white-space: nowrap; }
+.cal-step[data-status='running'] .cal-badge { background: var(--accent); color: var(--accent-fg); }
+.cal-step[data-status='passed'] .cal-badge { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.cal-step[data-status='warning'] .cal-badge { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.cal-step[data-status='failed'] .cal-badge { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.cal-timer { font: 600 12px var(--font-mono); color: var(--accent); }
+.cal-step-text { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-muted); }
+.cal-step[data-phase='done'] .cal-step-text { display: none; }
+.cal-step[data-phase='current'] .cal-step-text { font-size: 13px; color: var(--fg); }
+.cal-summary { margin: 6px 0 0; font-size: 13px; line-height: 1.45; }
+.cal-step[data-status='failed'] .cal-summary { color: var(--danger); }
+.cal-step[data-phase='current'] .cal-step-head .btn { display: none; }
+.cal-manual { margin-top: 8px; }
+.cal-manual summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); }
+.cal-manual p { margin: 6px 0; }
+.cal-manual-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; margin-top: 8px; }
+.cal-manual-name { width: 22px; height: 28px; display: inline-flex; align-items: center; font-weight: 600; }
+.cal-field { display: flex; flex-direction: column; gap: 3px; }
+.cal-manual-row .cal-num { width: 72px; }
+.cal-manual-row .btn-sm { height: 28px; }
+.cal-log-box { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.cal-log-box summary { display: flex; align-items: center; gap: 8px; padding: 6px 16px; cursor: pointer; font-size: 12.5px; font-weight: 600; user-select: none; }
+.cal-log-box summary label { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; cursor: pointer; }
+.cal-log { height: 30vh; margin: 0; padding: 4px 16px 10px; list-style: none; overflow: auto; font: 11.5px/1.5 var(--font-mono); }
+.cal-log li { white-space: pre-wrap; word-break: break-word; }
+.cal-log-time { color: var(--fg-muted); margin-right: 8px; }
+.cal-log-ok { color: var(--ok); }
+.cal-log-warn { color: var(--warn); }
+.cal-log-error { color: var(--danger); }
+.cal-log-device { color: var(--fg-muted); }
+@media (max-width: 1100px) {
+  .cal-bar { flex-wrap: wrap; height: auto; padding: 8px 12px; }
+  .cal-settings { margin-left: 0; padding-left: 0; border-left: 0; }
+}
+@media (max-width: 860px) {
+  .cal-overlay { overflow: auto; }
+  .cal-main { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
+  .cal-side { border-left: 0; border-top: 1px solid var(--border); }
+  .cal-steps { overflow: visible; }
+}
+
 /* ---------- narrow screens ---------- */
 @media (max-width: 1320px) {
   .center-head { gap: 8px; padding: 0 10px; }
