@@ -169,14 +169,14 @@ function renderSaveState(mode) {
   const el = $('#save-state');
   if (!app.folder) {
     el.dataset.state = '';
-    el.textContent = mode === 'saving' ? 'Saving …' : 'Saved in browser';
-    el.title = 'This project lives in browser storage. Under "Projects" you can move it into a folder.';
+    el.textContent = mode === 'saving' ? 'Saving …' : '✓ Saved';
+    el.title = 'Saved in this browser. Under "All projects" in the project menu you can move it into a folder.';
     return;
   }
   const dirty = app.folderDirty;
   el.dataset.state = dirty ? 'dirty' : 'folder';
-  el.textContent = `${app.folder.name}${dirty ? ' · unsaved' : ' · saved'}`;
-  el.title = dirty ? 'Not yet written to the folder (Ctrl/⌘ + S)' : 'All files in the folder are up to date.';
+  el.textContent = dirty ? 'Not saved' : '✓ Saved';
+  el.title = dirty ? `Not yet written to the folder "${app.folder.name}" (Ctrl/⌘ + S)` : `All files in the folder "${app.folder.name}" are up to date.`;
 }
 
 function openProject(project, { keepFolder = false } = {}) {
@@ -203,7 +203,7 @@ function openProject(project, { keepFolder = false } = {}) {
   clearConsole();
   if (!keepFolder) syncAssetList();
   else renderSounds();
-  if (!$('[data-sound-panel="tts"]').hidden) renderTts();
+  if (!$('#tab-speech').hidden) renderTts();
   app.folderDirty = false;
   renderSaveState();
   log('info', `Project "${app.project.name}" opened.`);
@@ -212,25 +212,54 @@ function openProject(project, { keepFolder = false } = {}) {
 // ---------------------------------------------------------------------------
 // sidebar
 
+// ---- reordering levels: drag a card, or Alt+↑/↓; the top level is the one the program starts with ----
+
+const LEVEL_DRAG_TYPE = 'application/x-dualpanto-level'; // not 'Files', so the sound drop zone ignores it
+let draggedLevelId = null;
+
+/** Moves a level so that it ends up before the level that is now at `toIndex` (levels.length = to the end). */
+function moveLevel(id, toIndex) {
+  const levels = app.project.levels;
+  const from = levels.findIndex((l) => l.id === id);
+  const to = toIndex > from ? toIndex - 1 : toIndex;
+  if (from < 0 || to === from || to < 0 || to >= levels.length) return;
+  levels.splice(to, 0, ...levels.splice(from, 1));
+  scheduleSave();
+  renderSidebar();
+  if (to === 0) log('info', `The program now starts with "${levels[0].name}".`);
+}
+
+/** Removes the drop line; `all` also un-fades the dragged card (when the drag ends). */
+function clearDropMarks(all = true) {
+  for (const li of document.querySelectorAll('#level-list .level-item')) li.classList.remove('drop-before', 'drop-after', ...(all ? ['dragging'] : []));
+}
+
 function renderSidebar() {
   const p = app.project;
   const list = $('#level-list');
   list.replaceChildren();
-  const start = p.startLevel ?? p.levels[0]?.name;
   p.levels.forEach((level, i) => {
     const active = app.levelId === level.id;
     const canvas = h('canvas', { class: 'thumb', 'aria-hidden': 'true' });
     const item = h(
       'li',
-      { class: 'level-item' + (active ? ' active' : '') },
+      { class: 'level-item' + (active ? ' active' : ''), draggable: 'true' },
       h('span', { class: 'level-num', 'aria-hidden': 'true' }, String(i + 1)),
       h(
         'button',
-        { class: 'level-open', onclick: () => selectLevel(level.id), 'aria-current': active ? 'true' : 'false' },
+        { class: 'level-open', onclick: () => selectLevel(level.id), 'aria-current': active ? 'true' : 'false',
+          title: 'Drag to change the order (or Alt+↑ / Alt+↓)',
+          onkeydown: (e) => {
+            if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+            e.preventDefault();
+            moveLevel(level.id, e.key === 'ArrowUp' ? i - 1 : i + 2);
+            document.querySelectorAll('#level-list .level-open')[p.levels.indexOf(level)]?.focus();
+          } },
         canvas,
-        h('span', { class: 'level-name' }, level.name),
-        level.script?.trim() ? h('span', { class: 'level-script-badge', title: 'This level has its own script' }, 'JS') : null,
-        level.name === start ? h('span', { class: 'badge', title: 'Loaded on start' }, 'Start') : null
+        // name and badges lie on the preview, so a card is only as tall as its picture
+        h('span', { class: 'level-label' },
+          h('span', { class: 'level-name' }, level.name),
+          i === 0 ? h('span', { class: 'badge', title: 'The program starts with the top level' }, 'Start') : null)
       ),
       h(
         'div',
@@ -239,6 +268,35 @@ function renderSidebar() {
         h('button', { class: 'icon-btn', title: 'Delete', 'aria-label': `Delete ${level.name}`, onclick: () => deleteLevel(level) }, iconTrash())
       )
     );
+    item.addEventListener('dragstart', (e) => {
+      draggedLevelId = level.id;
+      e.dataTransfer.setData(LEVEL_DRAG_TYPE, level.id);
+      e.dataTransfer.effectAllowed = 'move';
+      item.classList.add('dragging');
+    });
+    item.addEventListener('dragend', () => {
+      draggedLevelId = null;
+      clearDropMarks();
+    });
+    // the upper half of a card drops before it, the lower half after it
+    const before = (e) => e.clientY < item.getBoundingClientRect().top + item.offsetHeight / 2;
+    item.addEventListener('dragover', (e) => {
+      if (!draggedLevelId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const b = before(e);
+      if (item.classList.contains(b ? 'drop-before' : 'drop-after')) return;
+      clearDropMarks(false);
+      item.classList.add(b ? 'drop-before' : 'drop-after');
+    });
+    item.addEventListener('drop', (e) => {
+      if (!draggedLevelId) return;
+      e.preventDefault();
+      const id = draggedLevelId;
+      draggedLevelId = null;
+      clearDropMarks();
+      moveLevel(id, before(e) ? i : i + 1);
+    });
     list.append(item);
     requestAnimationFrame(() => drawThumb(canvas, level));
   });
@@ -279,9 +337,7 @@ function showLevel() {
   const level = currentLevel();
   $('#view-level').hidden = !level;
   $('#view-empty').hidden = !!level;
-  $('#level-opts').hidden = !level;
-  $('#area-modes').hidden = !level;
-  $('#center-title').textContent = level ? `Level: ${level.name}` : 'Levels';
+  $('.center-head').hidden = !level;
   renderAreaModes();
   if (level) {
     if (app.levelEditor.level !== level) app.levelEditor.setLevel(level);
@@ -297,10 +353,11 @@ function showCode() {
   const level = currentLevel();
   if (app.codeTarget === 'level' && !level) app.codeTarget = 'main';
   const onLevel = app.codeTarget === 'level';
-  $('#code-title').textContent = onLevel ? `Level script: ${level.name}` : 'Main script';
   for (const b of document.querySelectorAll('#code-target button')) {
     b.setAttribute('aria-checked', b.dataset.code === app.codeTarget);
     if (b.dataset.code === 'level') {
+      // says which level's script it is, so the header needs no extra title
+      b.textContent = level ? `Level: ${level.name}` : 'Level';
       b.disabled = !level;
       b.title = level ? `Script of the level "${level.name}"` : 'Select a level first';
     }
@@ -311,9 +368,26 @@ function showCode() {
 
 function renderAreaModes() {
   const mode = currentLevel()?.view ?? 'full';
-  for (const b of document.querySelectorAll('#area-modes button')) b.setAttribute('aria-checked', b.dataset.area === mode);
+  const select = $('#area-mode');
+  if (select) select.value = mode;
   // square and rhombus are shown fixed in place: nothing to zoom or pan
   $('.zoom-group').hidden = mode !== 'full';
+}
+
+/** The level's work area: square, rhombus or the full reachable areas (keys 1, 2, 0 on the canvas). */
+function setAreaMode(mode) {
+  const outside = app.levelEditor.setAreaMode(mode);
+  if (outside) log('warn', `${outside} object${outside > 1 ? 's lie' : ' lies'} (partly) outside the ${mode} and ${outside > 1 ? 'are' : 'is'} cut off. Move ${outside > 1 ? 'them' : 'it'} inside or switch back to "Full area".`);
+  if (outside) selectTab('console');
+}
+
+async function clearLevel() {
+  const level = currentLevel();
+  if (!level?.objects.length) return;
+  const n = level.objects.length;
+  const question = n === 1 ? `Remove the object from "${level.name}"?` : `Remove all ${n} objects from "${level.name}"?`;
+  if (!(await ask(question, { ok: 'Remove all', danger: true }))) return;
+  app.levelEditor.clearObjects();
 }
 
 function addLevel() {
@@ -340,7 +414,6 @@ async function deleteLevel(level) {
   const i = app.project.levels.indexOf(level);
   app.project.levels = app.project.levels.filter((l) => l !== level);
   app.code?.forget(fileKey(level));
-  if (app.project.startLevel === level.name) app.project.startLevel = null;
   scheduleSave();
   if (app.levelId === level.id) {
     // show the neighbour, like deleting a slide
@@ -512,7 +585,7 @@ function renderSounds() {
   list.replaceChildren();
   const assets = app.project.assets ?? [];
   if (!assets.length) {
-    list.append(h('li', { class: 'empty' }, 'Drag MP3 or WAV here or press "Add Sounds".'));
+    list.append(h('li', { class: 'empty' }, 'No sounds yet. Drop MP3 or WAV files here, or use "+ Add sound".'));
   }
   for (const a of assets) {
     const playing = app.preview?.id === a.id;
@@ -749,14 +822,24 @@ async function previewTts() {
   speechSynthesis.speak(makeUtterance(text, { voices: ttsVoices, settings, lang: app.project.settings.lang ?? 'en-US' }));
 }
 
+const SOUND_VIEW_TITLES = { record: 'Record', library: 'Find online' };
+
+/** The Sounds tab shows the project's sounds ('list'), or 'record' / 'library' to add one. */
 function selectSoundTab(key) {
-  for (const b of document.querySelectorAll('[data-sound]')) b.setAttribute('aria-selected', b.dataset.sound === key);
   for (const p of document.querySelectorAll('[data-sound-panel]')) p.hidden = p.dataset.soundPanel !== key;
-  if (key === 'tts') renderTts();
+  const adding = key !== 'list';
+  $('#btn-sound-back').hidden = !adding;
+  $('#sound-head-title').hidden = !adding;
+  $('#sound-head-title').textContent = SOUND_VIEW_TITLES[key] ?? '';
+  $('#add-sound').hidden = adding;
   if (key === 'record') prepareRecordTab();
-  try {
-    localStorage.setItem('dualpanto-web:sound-tab', key);
-  } catch {}
+  if (key === 'library') $('#freesound-query').focus();
+}
+
+function toggleAddSoundMenu(open = $('#add-sound-menu').hidden) {
+  $('#add-sound-menu').hidden = !open;
+  $('#btn-add-sound').setAttribute('aria-expanded', open);
+  if (open) $('#add-sound-menu .menu-item').focus();
 }
 
 async function addSounds(files) {
@@ -777,7 +860,7 @@ async function addSounds(files) {
     }
   }
   saveNow();
-  selectSoundTab('upload');
+  selectSoundTab('list');
   renderSounds();
 }
 
@@ -956,6 +1039,7 @@ async function finishRecording() {
         scheduleSave();
         renderSounds();
         $('#rec-name').value = nextRecordingName();
+        selectSoundTab('list');
         log('info', `Recording saved as "${name}". Play it with sound.play("${name}").`);
       },
     });
@@ -1104,12 +1188,10 @@ function renderProps(obj) {
         name.value = level.name;
         return log('warn', 'Level names must be unique and not empty.');
       }
-      if (app.project.startLevel === level.name) app.project.startLevel = v;
       renameInScript(level.name, v);
       level.name = v;
       scheduleSave();
       renderSidebar();
-      $('#center-title').textContent = `Level: ${v}`;
       showCode();
     });
     const intro = h('textarea', { rows: 1, placeholder: 'e.g. "Level 1. Find the exit."' }); // grows with its text
@@ -1117,13 +1199,6 @@ function renderProps(obj) {
     intro.addEventListener('input', () => {
       level.intro = intro.value;
       scheduleSave();
-    });
-    const isStart = (app.project.startLevel ?? app.project.levels[0]?.name) === level.name;
-    const start = h('input', { type: 'checkbox', checked: isStart });
-    start.addEventListener('change', () => {
-      app.project.startLevel = start.checked ? level.name : null;
-      scheduleSave();
-      renderSidebar();
     });
     const sp = level.spawn ?? {};
     /** Small number field for one coordinate; the value is kept inside the work area like a drag. */
@@ -1149,16 +1224,25 @@ function renderProps(obj) {
         ? h('span', { class: 'spawn-row' }, label, coordInput(k, 'x', label), coordInput(k, 'y', label),
           h('button', { class: 'link-btn', title: `Remove the start of ${label}`, 'aria-label': `Remove the start of ${label}`,
             onclick: () => { ed.snapshot(); delete level.spawn[k]; ed.changed(); renderProps(null); } }, '×'))
-        : h('span', { class: 'spawn-row muted', title: `Set it with the tool "Start ${label}"` }, `${label} –`);
+        : h('span', { class: 'spawn-row', title: `Click on the canvas with the tool "Start ${label}" to set it` }, label, h('span', { class: 'spawn-unset' }, 'not set'));
     const test = h('button', { class: 'btn btn-secondary btn-sm', title: 'Run the program starting at this level',
       onclick: () => run({ startLevel: level.name }) }, '▶ Test');
+    const area = h('select', { id: 'area-mode', 'aria-label': 'Work area' },
+      h('option', { value: 'square' }, 'Square'),
+      h('option', { value: 'rhombus' }, 'Rhombus'),
+      h('option', { value: 'full' }, 'Full area'));
+    area.value = level.view ?? 'full';
+    area.addEventListener('change', () => setAreaMode(area.value));
+    const count = level.objects.length;
     panel.append(
       propsTitle('Level', name, test, 'The name of the level; scripts load it by this name.'),
       h('div', { class: 'props-grid' },
+        ...propRow('Area', area, 'The part both handles can reach that this level uses: the largest square or rhombus inside it, or all of it. Keys 1, 2 and 0 on the canvas.'),
         ...propRow('Says', intro),
-        ...propRow('Start', [spawnInfo('me', 'Me'), spawnInfo('it', 'It')]),
-        ...propRow('', h('label', { class: 'check' }, start, 'Load first'))),
-      h('p', { class: 'muted small' }, `${level.objects.length} objects. Select an object to edit it.`)
+        ...propRow('Start', [spawnInfo('me', 'Me'), spawnInfo('it', 'It')], 'Where the handles move to when the level loads')),
+      h('p', { class: 'muted small props-count' }, `${count} object${count === 1 ? '' : 's'}. ${count ? 'Select one to edit it.' : 'Pick a tool above to add one.'}`),
+      // native append() would print a missing button as "null"
+      ...(count ? [h('button', { class: 'btn btn-danger btn-sm', title: 'Undo brings them back', onclick: clearLevel }, 'Remove all objects')] : [])
     );
     return;
   }
@@ -1412,8 +1496,9 @@ function selectTab(tab) {
     b.setAttribute('aria-selected', on);
   }
   $('#tab-sounds').hidden = tab !== 'sounds';
+  $('#tab-speech').hidden = tab !== 'speech';
   $('#tab-console').hidden = tab !== 'console';
-  $('#tab-api').hidden = tab !== 'api';
+  if (tab === 'speech') renderTts();
 }
 
 function formatDuration(seconds) {
@@ -1567,7 +1652,9 @@ function renderDebugPanel() {
     h('div', { class: 'debug-head' }, 'Debug'),
     ...section('Voice', voice),
     ...section('Script', custom),
-    ...(voice.length || custom.length ? [] : [h('p', { class: 'debug-empty' }, 'This program has no voice commands or debug buttons.')]));
+  );
+  // only shown when the program has something to press
+  panel.hidden = !voice.length && !custom.length;
 }
 
 /** The pattern with the first alternatives, placeholders left as they are – for tooltips. */
@@ -1628,7 +1715,6 @@ function updateDeviceUi() {
     pill.dataset.state = serial ? (app.device.connected ? 'connected' : 'waiting') : 'emulator';
     pill.textContent = serial ? (app.device.connected ? 'DualPanto connected' : 'Connecting …') : 'Emulator';
   }
-  $('#btn-connect').textContent = serial ? 'Disconnect' : 'Connect device';
   $('#stage-hint').hidden = serial;
 }
 
@@ -1681,7 +1767,7 @@ function runSelfTest() {
 
 function toggleDeviceMenu(open = $('#device-menu').hidden) {
   const menu = $('#device-menu');
-  const btn = $('#btn-device-menu');
+  const btn = $('#device-status');
   if (!open) {
     menu.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
@@ -1693,13 +1779,19 @@ function toggleDeviceMenu(open = $('#device-menu').hidden) {
       h('span', { class: 'check-mark', 'aria-hidden': 'true' }, mark), label);
   const hint = (text) => h('div', { class: 'menu-hint' }, text);
   // replaceChildren() would print a missing hint as "null"
+  const connected = app.device?.kind === 'serial';
   menu.replaceChildren(...[
-    h('div', { class: 'menu-label' }, 'Device'),
+    item(connected ? 'Disconnect' : 'Connect DualPanto', toggleDevice, {
+      disabled: !connected && !SerialDevice.isSupported(),
+      title: connected ? 'Back to the emulator' : 'Pick the serial port of the DualPanto (CP210x / SLAB_USBtoUART)',
+    }),
+    !SerialDevice.isSupported() ? hint('Connecting needs Chrome or Edge on desktop (Web Serial).') : null,
+    h('div', { class: 'menu-sep', role: 'separator' }),
     item('Self-test', runSelfTest, { title: 'Create and enable a single test wall' }),
-    item('Calibrate handle direction …', calibrateDirection, { disabled: !serial }),
-    item('Tune motors …', tuneMotors, { disabled: !serial?.canTuneMotors }),
-    item('Calibrate handle position …', calibratePosition, { title: 'Needs the separate calibration firmware' }),
-    item('Update firmware …', () => window.open(FIRMWARE_UPLOADER_URL, '_blank', 'noopener'), { title: 'Opens the DualPanto web uploader' }),
+    item('Calibrate handle direction', calibrateDirection, { disabled: !serial }),
+    item('Tune motors', tuneMotors, { disabled: !serial?.canTuneMotors }),
+    item('Calibrate handle position', calibratePosition, { title: 'Needs the separate calibration firmware' }),
+    item('Update firmware', () => window.open(FIRMWARE_UPLOADER_URL, '_blank', 'noopener'), { title: 'Opens the DualPanto web uploader' }),
     !serial ? hint('Calibration needs a connected DualPanto.')
       : !serial.canTuneMotors ? hint(`Tuning the motors needs firmware with protocol revision 7 (this one: ${serial.revision}).`) : null,
     h('div', { class: 'menu-sep', role: 'separator' }),
@@ -1887,6 +1979,7 @@ function openNewDialog() {
 }
 
 function openProjectsDialog() {
+  updateStorageInfo();
   renderFolderList();
   const dlg = $('#dlg-open');
   const list = $('#project-list');
@@ -1978,9 +2071,9 @@ function toggleProjectMenu(open = $('#project-menu').hidden) {
     item(app.project.name, () => {}, '✓'),
     ...recent.map((p) => item(p.name, () => openProject(p), '', changed(p))),
     h('div', { class: 'menu-sep', role: 'separator' }),
-    item('Rename …', renameProject),
-    item('New project …', openNewDialog),
-    item('All projects …', openProjectsDialog)
+    item('Rename', renameProject),
+    item('New project', openNewDialog),
+    item('All projects', openProjectsDialog)
   );
   menu.hidden = false;
   btn.setAttribute('aria-expanded', 'true');
@@ -2020,7 +2113,7 @@ async function init() {
     canvas: $('#stage'),
     getDevice: () => app.device,
     getRuntime: () => app.runtime,
-    getPreviewLevel: () => currentLevel() ?? app.project.levels.find((l) => l.name === (app.project.startLevel ?? app.project.levels[0]?.name)),
+    getPreviewLevel: () => currentLevel() ?? app.project.levels[0],
   });
   app.emulator.start();
   attachDevice(app.emulator);
@@ -2075,19 +2168,7 @@ async function init() {
   });
   $('#btn-undo').addEventListener('click', () => app.levelEditor.undo());
   $('#btn-redo').addEventListener('click', () => app.levelEditor.redo());
-  const setAreaMode = (mode) => {
-    const outside = app.levelEditor.setAreaMode(mode);
-    if (outside) log('warn', `${outside} object${outside > 1 ? 's lie' : ' lies'} (partly) outside the ${mode} and ${outside > 1 ? 'are' : 'is'} cut off. Move ${outside > 1 ? 'them' : 'it'} inside or switch back to "Full area".`);
-    if (outside) selectTab('console');
-  };
   app.levelEditor.onAreaKey = setAreaMode;
-  for (const b of document.querySelectorAll('#area-modes button')) b.addEventListener('click', () => setAreaMode(b.dataset.area));
-  $('#btn-clear-level').addEventListener('click', async () => {
-    const level = currentLevel();
-    if (!level?.objects.length) return;
-    if (!(await ask(`Remove all ${level.objects.length} objects from "${level.name}"? Undo brings them back.`, { ok: 'Remove all', danger: true }))) return;
-    app.levelEditor.clearObjects();
-  });
 
   let thumbFrame = 0;
   new ResizeObserver(() => {
@@ -2113,7 +2194,6 @@ async function init() {
       items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
     }
   });
-  $('#btn-new').addEventListener('click', openNewDialog);
   $('#btn-open-folder').addEventListener('click', () => {
     $('#dlg-open').close();
     openFolder();
@@ -2130,7 +2210,6 @@ async function init() {
     $('#dlg-open').close();
     disconnectFolder();
   });
-  $('#btn-open').addEventListener('click', openProjectsDialog);
   $('#btn-export').addEventListener('click', async () => {
     syncScripts();
     const n = (app.project.assets ?? []).length;
@@ -2154,9 +2233,8 @@ async function init() {
   $('#btn-run').addEventListener('click', () => run());
   $('#btn-stop').addEventListener('click', stopRun);
   $('#btn-restart').addEventListener('click', () => run());
-  $('#btn-connect').addEventListener('click', toggleDevice);
   $('#voice-status').addEventListener('click', toggleVoice);
-  $('#btn-device-menu').addEventListener('click', () => toggleDeviceMenu());
+  $('#device-status').addEventListener('click', () => toggleDeviceMenu());
   document.addEventListener('pointerdown', (e) => {
     if (!$('#device-menu').hidden && !e.target.closest('.device-menu')) toggleDeviceMenu(false);
   });
@@ -2165,7 +2243,7 @@ async function init() {
     const i = items.indexOf(document.activeElement);
     if (e.key === 'Escape') {
       toggleDeviceMenu(false);
-      $('#btn-device-menu').focus();
+      $('#device-status').focus();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
@@ -2175,8 +2253,38 @@ async function init() {
   for (const b of document.querySelectorAll('#code-target button')) b.addEventListener('click', () => selectCode(b.dataset.code));
   $('#btn-add-level').addEventListener('click', addLevel);
   $('#btn-add-level-empty').addEventListener('click', addLevel);
-  $('#btn-add-sound').addEventListener('click', () => $('#file-sound').click());
-  for (const b of document.querySelectorAll('[data-sound]')) b.addEventListener('click', () => selectSoundTab(b.dataset.sound));
+  $('#btn-add-sound').addEventListener('click', () => toggleAddSoundMenu());
+  for (const b of document.querySelectorAll('#add-sound-menu [data-add]')) {
+    b.addEventListener('click', () => {
+      toggleAddSoundMenu(false);
+      if (b.dataset.add === 'upload') $('#file-sound').click();
+      else selectSoundTab(b.dataset.add);
+    });
+  }
+  $('#add-sound-menu').addEventListener('keydown', (e) => {
+    const items = [...$('#add-sound-menu').querySelectorAll('.menu-item')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') {
+      toggleAddSoundMenu(false);
+      $('#btn-add-sound').focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!$('#add-sound-menu').hidden && !e.target.closest('.add-sound')) toggleAddSoundMenu(false);
+  });
+  $('#btn-sound-back').addEventListener('click', () => selectSoundTab('list'));
+  // Esc in Record / Find online goes back to the list – not while recording, so nothing gets lost
+  $('#tab-sounds').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('#btn-sound-back').hidden || !$('#add-sound-menu').hidden) return;
+    if (rec.state !== 'idle') return;
+    e.preventDefault();
+    selectSoundTab('list');
+    $('#btn-add-sound').focus();
+  });
+  $('#btn-help').addEventListener('click', () => $('#dlg-help').showModal());
   $('#rec-btn').addEventListener('click', toggleRecording);
   for (const b of document.querySelectorAll('#tts-engine button')) {
     b.addEventListener('click', () => {
@@ -2204,14 +2312,10 @@ async function init() {
   if (ttsSupported()) {
     speechSynthesis.addEventListener('voiceschanged', () => {
       ttsVoices = speechSynthesis.getVoices();
-      if (!$('[data-sound-panel="tts"]').hidden) renderTts();
+      if (!$('#tab-speech').hidden) renderTts();
     });
   }
-  let soundTab = 'library';
-  try {
-    soundTab = localStorage.getItem('dualpanto-web:sound-tab') || soundTab;
-  } catch {}
-  selectSoundTab(soundTab);
+  selectSoundTab('list');
   $('#file-sound').addEventListener('change', async (e) => {
     const files = [...e.target.files]; // copy: resetting the input empties the FileList
     e.target.value = '';
@@ -2223,11 +2327,11 @@ async function init() {
     dropZone.addEventListener(type, (e) => {
       if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
       e.preventDefault();
-      selectSoundTab('upload');
-      $('[data-sound-panel="upload"]').classList.add('dropping');
+      selectSoundTab('list');
+      $('[data-sound-panel="list"]').classList.add('dropping');
     });
   }
-  for (const type of ['dragleave', 'drop']) dropZone.addEventListener(type, () => $('[data-sound-panel="upload"]').classList.remove('dropping'));
+  for (const type of ['dragleave', 'drop']) dropZone.addEventListener(type, () => $('[data-sound-panel="list"]').classList.remove('dropping'));
   dropZone.addEventListener('drop', async (e) => {
     e.preventDefault();
     await addSounds(e.dataTransfer?.files ?? []);
@@ -2252,7 +2356,6 @@ async function init() {
     d.querySelector('[data-close]')?.addEventListener('click', () => d.close());
   }
   $('#api-doc').innerHTML = API_HTML;
-  if (!SerialDevice.isSupported()) $('#btn-connect').title = 'Web Serial is only available in Chrome and Edge on desktop.';
 
   // Esc leaves the fullscreen run view. Capture phase: scripts don't get this key.
   window.addEventListener('keydown', (e) => {
@@ -2308,7 +2411,7 @@ async function init() {
     recentFolders()
       .then((list) => {
         const entry = list.find((x) => x.id === app.project.id);
-        if (entry) log('info', `This project came from the folder "${entry.name}". Under "Projects" you can reconnect it.`);
+        if (entry) log('info', `This project came from the folder "${entry.name}". Under "All projects" in the project menu you can reconnect it.`);
       })
       .catch(() => {});
   }

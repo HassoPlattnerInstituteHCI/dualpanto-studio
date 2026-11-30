@@ -1,5 +1,5 @@
 // API reference: TypeScript declarations for autocompletion in the code editor
-// and the human-readable reference shown in the "API" tab.
+// and the human-readable reference shown under "?" (API reference).
 
 export const API_DTS = `
 type Point = { x: number; y: number } | [number, number];
@@ -307,7 +307,7 @@ declare const panto: {
 declare const me: PantoHandle;
 declare const it: PantoHandle;
 /**
- * Speech output with the engine, voice, rate and pitch from Sounds → TTS. The promise resolves
+ * Speech output with the engine, voice, rate and pitch from the Speech tab. The promise resolves
  * when speaking is done. rate/pitch are relative to the project setting (pitch: built-in voices
  * only); voice is (part of) a voice name for this one sentence, e.g. "Samantha", or a downloaded
  * voice like "Cori".
@@ -632,7 +632,7 @@ debug.button("Win", () => speak("You won!"), { persistent: true });   // stays a
 </section>
 <section>
   <h3>Sounds</h3>
-  <p>In the sidebar under "Sounds" you upload MP3 or WAV files (or drag them in). In the script you refer to them by file name. Clicking a name in the list inserts the matching line into the open script.</p>
+  <p>In the Sounds tab you add MP3 or WAV files with "+ Add sound" (or drag them in). In the script you refer to them by file name. Clicking a name in the list inserts the matching line into the open script.</p>
   ${code(`sound.play("hit.wav");
 const music = sound.play("background.mp3", { volume: 0.3, loop: true });
 music.stop();

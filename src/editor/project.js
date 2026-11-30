@@ -39,7 +39,6 @@ export function normalize(p) {
       view: l.view === 'square' || l.view === 'rhombus' ? l.view : 'full',
       objects: (l.objects ?? []).map((o) => ({ id: o.id ?? uid('o'), ...o })),
     })),
-    startLevel: p.startLevel ?? null,
     // sounds: metadata only, the audio data itself lives in IndexedDB (assets.js)
     assets: (p.assets ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type ?? '', size: a.size ?? 0, created: a.created ?? Date.now(),
       ...(a.source ? { source: a.source, sourceUrl: a.sourceUrl, author: a.author, license: a.license } : {}) })),
@@ -49,7 +48,10 @@ export function normalize(p) {
     created: p.created ?? Date.now(),
     updated: p.updated ?? Date.now(),
   };
-  if (project.startLevel && !project.levels.some((l) => l.name === project.startLevel)) project.startLevel = null;
+  // The program starts with the top level. Older projects could pick another start level:
+  // that level moves to the top once, so they keep starting where they did.
+  const start = project.levels.findIndex((l) => l.name === p.startLevel);
+  if (start > 0) project.levels.unshift(...project.levels.splice(start, 1));
   return project;
 }
 
