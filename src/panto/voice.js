@@ -371,15 +371,21 @@ export class VoiceInput extends Emitter {
    * speaking – but only what resembles the last spoken text is dropped. A real answer
    * may come right afterwards.
    */
-  _isEcho(text) {
-    const rt = this.rt;
-    if (!rt) return false;
-    const fresh = rt._speaking || Date.now() - (rt._spokeAt ?? 0) < this.echoWindow;
-    if (!fresh) return false;
-    const said = normalize(rt._lastSpoken ?? '');
+  /**
+   * Whether heard text is probably our own speech output: it resembles one of the last
+   * sentences spoken, and the utterance began (`at`) while that sentence was playing or
+   * shortly after. Judging by the start of the utterance matters, because Chrome often
+   * delivers the final transcript a second or two later.
+   */
+  _isEcho(text, at = this._timing?.at ?? Date.now()) {
     const heard = normalize(text);
-    if (!said || !heard) return rt._speaking;
-    return said.includes(heard) || similarity(said.slice(0, heard.length + 6), heard) > 0.6;
+    if (!this.rt || !heard) return false;
+    return (this.rt._recentSpeech ?? []).some(({ text: spoken, start, end }) => {
+      if (at < start - 300 || at - start > 15000) return false; // before it, or stale (an interrupted sentence may never report its end)
+      if (end && at - end > this.echoWindow) return false;
+      const said = normalize(spoken);
+      return !!said && (said.includes(heard) || similarity(said.slice(0, heard.length + 6), heard) > 0.6);
+    });
   }
 
   _onResult(ev) {
@@ -391,6 +397,9 @@ export class VoiceInput extends Emitter {
     if (this.rt) this.rt.heard = text;
     this._timingStart();
     this._timing.words ??= performance.now();
+    // dates the utterance for _isEcho; by its first words, not by "speechstart", which in
+    // continuous mode may stem from much earlier sound
+    this._timing.at ??= Date.now();
     if (!res.isFinal) {
       for (const fn of this._partial) fn(normalize(text), text);
       // interim results are checked for echo too: an interim intent could otherwise react
@@ -461,8 +470,10 @@ export class VoiceInput extends Emitter {
   async _dispatchIntents(alts, { final, recognitionConfidence }) {
     const revision = ++this._intentRevision;
     const alreadyMatched = this._intentFired.size > 0;
-    const candidates = [...this._intents].filter((intent) =>
-      (!this._intentFired.has(intent) && (final || intent.interim)));
+    // One intent per utterance: once one fired (usually on an interim result), the rest of the
+    // sentence must not trigger another one – the final "stop" would otherwise go to the
+    // closest remaining intent, e.g. "start over".
+    const candidates = alreadyMatched ? [] : [...this._intents].filter((intent) => final || intent.interim);
     if (!candidates.length || !alts.length) {
       if (final) this._intentFired.clear();
       return alreadyMatched;
