@@ -407,7 +407,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 2px 8px; border-radius: 99px; pointer-events: none;
 }
 /* blind mode: the program runs, the stage stays dark (dragging still works) */
-.blind-note { display: none; position: absolute; inset: 0; place-content: center; text-align: center; padding: 0 16px; color: var(--fg-muted); font-size: 18px; font-weight: 550; pointer-events: none; }
+.blind-note { display: none; position: absolute; inset: 0; place-content: center; text-align: center; padding: 0 16px; color: var(--fg-muted); pointer-events: none; }
+.blind-title { display: block; font-size: min(15vw, 40vh); font-weight: 900; line-height: 1; letter-spacing: -0.02em; color: var(--fg); white-space: nowrap; }
+.blind-hint { display: block; margin-top: 12px; font-size: 15px; font-weight: 550; }
 .run-view.blind .stage { opacity: 0; }
 .run-view.blind .stage-wrap { background: var(--stage-bg); }
 .run-view.blind .stage-hint { display: none; }
