@@ -337,6 +337,11 @@ declare function wait(ms: number): Promise<void>;
 declare function onKey(key: string, fn: (key: string, event: KeyboardEvent) => void, options?: { persistent?: boolean }): () => void;
 /** Voice commands, simple variant. listen(["start", "stop"], (command) => …), listen(null, (text) => …) */
 declare function listen(commands: string[] | null, fn: (command: string, text: string) => void): () => void;
+/** Testing aids in the run view: with blind mode off (key B), these buttons show in the column on the right. */
+declare const debug: {
+  /** debug.button("Skip level", () => panto.loadLevel("Level 2")). Returns a function that removes the button. */
+  button(label: string, fn: () => void, options?: { persistent?: boolean }): () => void;
+};
 
 /**
  * Voice input (Chrome/Edge). Patterns with placeholders, or semantic intents:
@@ -621,6 +626,9 @@ const any   = await ui.askVoice("Name?");   // voice, otherwise keyboard`)}
     <li><b>In Chrome, recognition runs on a server</b>, so the audio goes over the network and nothing works offline. <code>voice.localAvailable()</code> tells you whether this browser can recognise on the device; <code>voice.installLocal()</code> downloads the language pack, after which <code>voice.start({ local: true })</code> keeps everything on the computer. On start, the console says what applies here.</li>
   </ul>
   <p>Helpers outside of patterns: <code>parseNumber("twenty-five")</code>, <code>matchText(text, ["yes", "no"])</code>, <code>normalizeText(text)</code>. The old, simple form <code>listen(["start", "stop"], fn)</code> keeps working.</p>
+  <p><b>Testing without speaking</b> – while the program runs with blind mode off (key B), the column on the right has a button for every <code>voice.command</code>, <code>voice.intent</code> and <code>listen</code> option. A button acts as if you had said it, even without a microphone. For commands with placeholders like <code>{target}</code> it asks for the value; an intent button always fires its own intent. Your own test shortcuts go there too:</p>
+  ${code(`debug.button("Skip level", () => panto.loadLevel("Level 2"));
+debug.button("Win", () => speak("You won!"), { persistent: true });   // stays across levels`)}
 </section>
 <section>
   <h3>Sounds</h3>
