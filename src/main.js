@@ -1948,7 +1948,10 @@ async function init() {
   $('#btn-zoom-level').addEventListener('click', () => app.levelEditor.resetView());
   $('#btn-zoom-fit').addEventListener('click', () => app.levelEditor.zoomToFit());
   $('#tool-hint').textContent = TOOLS[0].hint;
-  $('#opt-snap').addEventListener('change', (e) => (app.levelEditor.snap = e.target.checked));
+  $('#opt-snap').addEventListener('change', (e) => {
+    app.levelEditor.snap = e.target.checked; // also shows or hides the grid
+    app.levelEditor.draw();
+  });
   $('#btn-undo').addEventListener('click', () => app.levelEditor.undo());
   $('#btn-redo').addEventListener('click', () => app.levelEditor.redo());
   const setAreaMode = (mode) => {
