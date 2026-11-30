@@ -80,6 +80,7 @@ Notes:
 - **Right:** the code editor on top ("Main" or the selected level's script), below it the tabs Sounds, Console and API.
 - The three columns and the two vertical splits are **resizable**: drag the dividers. The sizes are remembered in the browser.
 - **▶ Run** opens the running app **fullscreen**: the live view with the handles, a slim bar (Restart, Stop, device and microphone state) and a collapsible console that opens by itself on errors. **Esc** or Stop goes back to the editor. Esc is reserved for that – scripts don't receive it while the app runs.
+- **Blind mode and debug column:** the run view starts in blind mode – the stage is hidden behind a large "Blind mode" label, to try the program as a blind person would. **B** shows the level. Then a **Debug** column on the right has a button for every voice command, intent and `listen()` option of the running program (it acts as if you had said it, also without a microphone; placeholders like `{target}` are asked for) and for buttons the script adds with `debug.button("Skip level", fn)`.
 
 ### Work area: Square, Rhombus, Full area
 

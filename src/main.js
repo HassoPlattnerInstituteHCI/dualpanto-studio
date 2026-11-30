@@ -1486,6 +1486,69 @@ const VOICE_TITLE = {
   error: 'No access to the microphone – allow it in the browser, left of the address bar.',
 };
 
+// ---- debug column (run view, blind mode off): buttons for voice input and debug.button() ----
+
+let debugRenderQueued = false;
+/** Re-renders once per frame: a level can register dozens of voice inputs at once. */
+function queueDebugPanel() {
+  if (debugRenderQueued) return;
+  debugRenderQueued = true;
+  requestAnimationFrame(() => {
+    debugRenderQueued = false;
+    renderDebugPanel();
+  });
+}
+
+/**
+ * Text that matches a voice.command pattern: the first of "(a|b)", and placeholders like
+ * {target} asked for with a prompt. null if cancelled.
+ */
+function textForPattern(pattern) {
+  let text = '';
+  for (const part of String(pattern).split(/(\{[^}]*\}|\([^)]*\))/).filter(Boolean)) {
+    if (part.startsWith('{') && part.endsWith('}')) {
+      const [name, type = 'text'] = part.slice(1, -1).split(':').map((x) => x.trim());
+      const value = window.prompt(`"${pattern}"\nValue for ${name}${type === 'text' ? '' : ` (${type})`}:`);
+      if (value == null) return null;
+      text += value;
+    } else if (part.startsWith('(') && part.endsWith(')')) {
+      text += part.slice(1, -1).split('|')[0];
+    } else {
+      text += part;
+    }
+  }
+  return text;
+}
+
+function renderDebugPanel() {
+  const panel = $('#debug-panel');
+  const rt = app.runtime;
+  const v = rt?.voice;
+  const button = (label, onclick, title = '') => h('button', { class: 'debug-btn', title, onclick: () => { onclick(); $('#stage').focus(); } }, label);
+  const voice = [];
+  if (v) {
+    for (const c of v._commands) {
+      if (c.fallback) continue; // "*" catches anything – nothing to press
+      voice.push(button(c.raw, () => {
+        const text = textForPattern(c.raw);
+        if (text != null) v.simulate(text);
+      }, c.slots.length ? 'Asks for the placeholder values' : `Says "${textForPatternPreview(c.raw)}"`));
+    }
+    for (const i of v._intents) voice.push(button(i.name, () => v.simulateIntent(i.name), `Intent – as if you said "${i.examples[0]}"`));
+    for (const options of v._listenOptions) for (const o of options) voice.push(button(o, () => v.simulate(o), `Says "${o}"`));
+  }
+  const custom = rt ? [...rt._debugButtons].map((b) => button(b.label, () => b.fn())) : [];
+  const section = (title, items) => (items.length ? [h('div', { class: 'debug-title' }, title), ...items] : []);
+  panel.replaceChildren(
+    h('div', { class: 'debug-head' }, 'Debug'),
+    ...section('Voice', voice),
+    ...section('Script', custom),
+    ...(voice.length || custom.length ? [] : [h('p', { class: 'debug-empty' }, 'This program has no voice commands or debug buttons.')]));
+}
+
+/** The pattern with the first alternatives, placeholders left as they are – for tooltips. */
+const textForPatternPreview = (pattern) => String(pattern).replace(/\(([^|)]*)[^)]*\)/g, '$1');
+
 function renderVoice(info) {
   const pill = $('#voice-status');
   const v = app.runtime?.voice;
@@ -1741,6 +1804,7 @@ async function run({ startLevel, project: override } = {}) {
     renderVoice();
   });
   rt.on('voice', (info) => renderVoice(info));
+  rt.on('debug', queueDebugPanel);
   rt.on('level', (level) => ($('#run-level').textContent = level?.name ? `Level: ${level.name}` : ''));
   $('#run-title').textContent = project.name;
   $('#run-level').textContent = '';
@@ -1750,6 +1814,7 @@ async function run({ startLevel, project: override } = {}) {
   const started = rt.start();
   updateRunUi();
   renderVoice();
+  renderDebugPanel();
   $('#stage').focus();
   await started;
 }

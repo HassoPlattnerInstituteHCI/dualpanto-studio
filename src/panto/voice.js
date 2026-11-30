@@ -191,6 +191,7 @@ export class VoiceInput extends Emitter {
     this._intentModelFailed = false;
     this._text = new Set();
     this._partial = new Set();
+    this._listenOptions = new Set(); // option lists of listen(), for the debug buttons
     this._want = false;
     this._starting = false;
     this._restarts = 0;
@@ -587,8 +588,12 @@ export class VoiceInput extends Emitter {
     const folded = compilePattern(pattern, { folded: true });
     const entry = { re, reFolded: folded.re, slots, raw, fallback, fn: this.rt._guard(fn) };
     this._commands.add(entry);
+    this._debugChanged();
     this._autoStart();
-    return this.rt._scope(persistent).add(() => this._commands.delete(entry));
+    return this.rt._scope(persistent).add(() => {
+      this._commands.delete(entry);
+      this._debugChanged();
+    });
   }
 
   /**
@@ -603,9 +608,14 @@ export class VoiceInput extends Emitter {
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) throw new RangeError('voice.intent() threshold must be between 0 and 1.');
     const entry = { name, examples: examples.map((phrase) => String(phrase)), fn: this.rt._guard(onMatch), threshold, interim };
     this._intents.add(entry);
+    this._debugChanged();
     this._warmIntentModel();
     this._autoStart();
-    return this.rt._scope(persistent).add(() => { this._intents.delete(entry); this._intentFired.delete(entry); });
+    return this.rt._scope(persistent).add(() => {
+      this._intents.delete(entry);
+      this._intentFired.delete(entry);
+      this._debugChanged();
+    });
   }
 
   /** Resolves when the on-device intent model is ready, so a game can warm it before play. */
@@ -633,6 +643,41 @@ export class VoiceInput extends Emitter {
     this._partial.add(g);
     this._autoStart();
     return this.rt._scope(persistent).add(() => this._partial.delete(g));
+  }
+
+  // ---- debug buttons (run view with blind mode off) -----------------------
+  /** Tells the run view that the list of voice inputs changed. */
+  _debugChanged() {
+    this.rt?.emit?.('debug');
+  }
+
+  /** Handles text as if it had been said: ask(), onText/listen and command, like a final result. */
+  simulate(text) {
+    text = String(text).trim();
+    if (!text) return;
+    this.lastText = text;
+    if (this.rt) this.rt.heard = text;
+    this.rt?.log('info', `🎤 (debug) "${text}"`);
+    this.rt?.emit?.('voice', { state: this.state, text });
+    if (this._askResolve) {
+      const done = this._askResolve;
+      this._askResolve = null;
+      done({ text, alts: [text] });
+      return;
+    }
+    for (const fn of this._text) fn(normalize(text), text, [text]);
+    this._dispatch([text]);
+  }
+
+  /** Fires one intent directly, without the intent model, so the button always hits this intent. */
+  simulateIntent(name) {
+    const intent = [...this._intents].find((i) => i.name === name);
+    if (!intent) return;
+    const text = intent.examples[0];
+    this.lastText = text;
+    if (this.rt) this.rt.heard = text;
+    this.rt?.log('info', `🎤 (debug) intent "${name}" ("${text}")`);
+    intent.fn({ name, text, example: text, confidence: 1, recognitionConfidence: null, final: true });
   }
 
   _autoStart() {
