@@ -44,13 +44,18 @@
       });
     })();
   </script>
+  <script>
+    // Launcher (start page) or App Designer (#designer). Set before the first paint so the
+    // wrong view never flashes; main.js keeps it in sync on hash changes.
+    document.documentElement.dataset.view = location.hash === '#designer' ? 'designer' : 'launcher';
+  </script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <a class="brand" href="#" title="Back to the launcher">
       <span class="logo" aria-hidden="true"></span>
-      <span class="brand-name">DualPanto <b>Studio</b></span>
-    </div>
+      <span class="brand-name">DualPanto Studio</span>
+    </a>
     <div class="project">
       <div class="project-switch">
         <button id="project-switch" class="project-switch-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="project-menu" title="Switch project">
@@ -232,6 +237,34 @@
     </section>
   </main>
 
+  <!-- Launcher: the start page. Games and apps are played directly; they unlock once a DualPanto is connected. -->
+  <section id="launcher" class="launcher" aria-label="Launcher">
+    <div class="launcher-library">
+      <div id="launcher-cols" class="launcher-cols">
+        <section class="launcher-col" aria-labelledby="launcher-games-title">
+          <h2 id="launcher-games-title">Games</h2>
+          <div id="launcher-games" class="launcher-tiles"></div>
+        </section>
+        <section class="launcher-col" aria-labelledby="launcher-apps-title">
+          <h2 id="launcher-apps-title">Apps</h2>
+          <div id="launcher-apps" class="launcher-tiles"></div>
+        </section>
+      </div>
+      <div id="launcher-lock" class="launcher-lock" role="status">
+        <strong>First connect a device</strong>
+        <span>Games and apps run on the DualPanto.</span>
+        <button id="btn-launcher-connect" class="btn btn-primary">Connect device</button>
+      </div>
+    </div>
+    <a class="launcher-designer" href="#designer">
+      <strong>App Designer</strong>
+      <span>Build your own games and apps: draw levels, write the script, test in the emulator.</span>
+      <span class="launcher-designer-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 32" width="64" height="44"><rect x="2" y="2" width="44" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M14 23l1.5-5.5L28 5l4 4-12.5 12.5zM25.5 7.5l4 4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      </span>
+    </a>
+  </section>
+
   <div id="run-view" class="run-view blind" hidden>
     <header class="run-bar">
       <span class="logo" aria-hidden="true"></span>
@@ -241,7 +274,7 @@
       <button id="voice-status" class="pill pill-voice" data-state="off" hidden title="Turn the microphone on or off">🎤 off</button>
       <span id="run-device" class="pill" data-state="emulator">Emulator</span>
       <button id="btn-restart" class="btn btn-secondary" title="Ctrl/⌘ + Enter">↻ Restart</button>
-      <button id="btn-stop" class="btn btn-stop" title="Stop and go back to the editor">■ Stop <kbd>Esc</kbd></button>
+      <button id="btn-stop" class="btn btn-stop" title="Stop (Esc)">■ Stop <kbd>Esc</kbd></button>
     </header>
     <div class="stage-wrap">
       <canvas id="stage" class="stage" tabindex="0" aria-label="Live preview"></canvas>

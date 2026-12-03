@@ -72,6 +72,12 @@ Notes:
 - If a build is added later (TypeScript, React), "Deploy from a branch" becomes the workflow above with `path: dist`.
 - Users' projects still live in their browser or in their own folders – nothing is stored on Pages.
 
+## Launcher
+
+The page opens on the **launcher**. On the left are the **Games** and **Apps** to play directly. They stay locked ("First connect a device") until a DualPanto is connected via the device pill or the button in the middle; the emulator doesn't unlock them. A game or app runs in the run view, and Esc goes back to the launcher. On the right, **App Designer** opens the editor described below (URL `#designer`, so a reload stays there); the logo in the top bar goes back to the launcher.
+
+Which column a template goes in is set by `"kind": "game"` or `"kind": "app"` in its `.dualpanto.json` file in `src/editor/templates/`. Templates without a `kind` (Hello Panto, Empty project) appear only in the App Designer's "New project".
+
 ## Layout
 
 - **Top bar:** project switcher (the name with ▾: the 8 most recently changed projects saved in the browser to switch to, rename, new project, all projects), save state ("✓ Saved"; the tooltip says where). On the right: the device pill ("Emulator" / "DualPanto connected"), which opens the Device menu (connect/disconnect, self-test, calibration, "Reset on connect", "Boundary wall on start"), and ▶ Run.
@@ -79,7 +85,7 @@ Notes:
 - **Center:** the level canvas with the tools, grid and undo/redo in one row; zoom (only in "Full area") in the canvas corner. The level's work area ("Square", "Rhombus", "Full area", see below) and "Remove all" objects are in the level panel on the left.
 - **Right:** the code editor on top ("Main" or the selected level's script), below it the tabs Sounds, Speech and Console; "?" opens the API reference.
 - The three columns and the two vertical splits are **resizable**: drag the dividers. The sizes are remembered in the browser.
-- **▶ Run** opens the running app **fullscreen**: the live view with the handles, a slim bar (Restart, Stop, device and microphone state) and a collapsible console that opens by itself on errors. **Esc** or Stop goes back to the editor. Esc is reserved for that – scripts don't receive it while the app runs.
+- **▶ Run** opens the running app **fullscreen**: the live view with the handles, a slim bar (Restart, Stop, device and microphone state) and a collapsible console that opens by itself on errors. **Esc** or Stop goes back to the editor (or to the launcher, if the app was started there). Esc is reserved for that – scripts don't receive it while the app runs.
 - **Blind mode and debug column:** the run view starts in blind mode – the stage is hidden behind a large "Blind mode" label, to try the program as a blind person would. **B** shows the level. Then a **Debug** column on the right has a button for every voice command, intent and `listen()` option of the running program (it acts as if you had said it, also without a microphone; placeholders like `{target}` are asked for) and for buttons the script adds with `debug.button("Skip level", fn)`.
 
 ### Work area: Square, Rhombus, Full area
@@ -207,6 +213,7 @@ src/panto/piper-worker.js   Piper speech computed in a Web Worker
 src/panto/geometry.js       2D helpers
 src/editor/assets.js        sound storage (IndexedDB), export/import as Base64
 src/editor/folder.js        read/write a project as a folder (File System Access API)
+src/editor/launcher.js      launcher start page: game/app tiles and the device lock
 src/editor/*                code editor, level editor, renderer, templates, API docs
 ```
 

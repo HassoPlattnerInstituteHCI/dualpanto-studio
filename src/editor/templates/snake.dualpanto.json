@@ -3,6 +3,7 @@
   "id": "tpl_snake",
   "name": "Snake",
   "description": "Steer with the Left and Right arrow keys. Me follows the snake’s head; a rail along the body lets you trace the snake with It.",
+  "kind": "game",
   "script": "// Snake is steered with the Left and Right arrow keys.\n",
   "levels": [
     {

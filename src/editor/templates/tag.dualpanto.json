@@ -3,6 +3,7 @@
   "id": "tpl_tag",
   "name": "Tag (It moves)",
   "description": "It hides in random places, a tone tells you the distance. Shows it.moveTo and every().",
+  "kind": "game",
   "script": "// Main script: greeting and score.\nstate.score = 0;\nspeak(\"Tag! It is hiding. The closer you get, the higher the tone.\");\n",
   "levels": [
     {
