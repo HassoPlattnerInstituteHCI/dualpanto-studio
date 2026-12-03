@@ -49,10 +49,8 @@ async function readTemplate(url) {
     key,
     title: project.name,
     description: project.description ?? `${project.levels?.length ?? 0} levels`,
-    kind: project.kind ?? null, // 'game' or 'app': shown in that column of the launcher
-    preview: project.preview ?? [], // extra objects drawn only on the launcher's preview screen
     project: () => {
-      const { id, version, description, kind, preview, assets, created, updated, ...data } = project;
+      const { id, version, description, assets, created, updated, ...data } = project;
       return structuredClone(data);
     },
   };

@@ -5,6 +5,7 @@
 
 import { h } from './dom.js';
 import { fitView, drawWorld, cssVar } from './renderer.js';
+import { previewLevel } from '../launcher/catalog.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -16,12 +17,9 @@ const NEON = {
   text: '#cfe8ff', muted: '#05060b', select: '#ff9a1f', // muted = background: hides the work-area border
 };
 
-/** Template names may carry extras for the editor ("Maze (2 levels)"); the launcher shows the plain name. */
-const plainName = (title) => title.replace(/\s*\(.*\)\s*$/, '');
-
-/** What a preview shows: the first level plus the template's preview-only objects. */
-function previewObjects(t) {
-  return [...(t.project().levels?.[0]?.objects ?? []), ...t.preview];
+/** What a preview shows: the level marked "Launcher preview" (else the first playable one). */
+function previewObjects(entry) {
+  return previewLevel(entry.project())?.objects ?? [];
 }
 
 /** Smallest rectangle (mm) around the objects, so small levels fill the screen. */
@@ -71,19 +69,19 @@ function setLook(isArcade) {
 
 let tiles = []; // { canvas, objects }
 
-/** Fills the Games and Apps columns. onPlay(template) starts one. */
-export function renderLauncher(templates, onPlay) {
+/** Fills the Games and Apps columns from the catalog (src/launcher/). onPlay(entry) starts one. */
+export function renderLauncher(entries, onPlay) {
   tiles = [];
-  const tile = (t) => {
+  const tile = (e) => {
     const canvas = h('canvas', { class: 'launcher-screen', 'aria-hidden': 'true' });
-    tiles.push({ canvas, objects: previewObjects(t) });
-    return h('button', { class: 'launcher-tile', onclick: () => onPlay(t) },
+    tiles.push({ canvas, objects: previewObjects(e) });
+    return h('button', { class: 'launcher-tile', onclick: () => onPlay(e) },
       h('span', { class: 'launcher-screen-wrap' }, canvas),
-      h('strong', {}, plainName(t.title)),
-      h('span', { class: 'launcher-desc' }, t.description));
+      h('strong', {}, e.title),
+      h('span', { class: 'launcher-desc' }, e.description));
   };
-  $('#launcher-games').replaceChildren(...templates.filter((t) => t.kind === 'game').map(tile));
-  $('#launcher-apps').replaceChildren(...templates.filter((t) => t.kind === 'app').map(tile));
+  $('#launcher-games').replaceChildren(...entries.filter((e) => e.kind === 'game').map(tile));
+  $('#launcher-apps').replaceChildren(...entries.filter((e) => e.kind === 'app').map(tile));
   let saved = null;
   try { saved = localStorage.getItem(LOOK_KEY); } catch {}
   $('#btn-look').onclick = () => setLook(!$('#launcher').classList.contains('arcade')); // the choice, not what is visible

@@ -3,7 +3,6 @@
   "id": "p05i0z32a",
   "name": "Pong",
   "description": "The classic Pong game!",
-  "kind": "game",
   "script": "// Main script: score and greeting.\n// Your paddle is the Me handle; it runs along the rail at the bottom.\n// The opponent at the top follows the ball – the It handle is attached to it, so you feel where it is.\n\nstate.me = 0;\nstate.opponent = 0;\nspeak(\"Pong! Your paddle is at the bottom. The higher the tone, the further right the ball is. A clear tone means the ball is above your paddle.\");\n\nonKey(\"Space\", () => speak(`${state.me} to ${state.opponent}`, { interrupt: true }));\n",
   "levels": [
     {

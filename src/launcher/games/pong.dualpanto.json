@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "name": "Pong",
+  "description": "The classic Pong game!",
+  "script": "// Main script: score and greeting.\n// Your paddle is the Me handle; it runs along the rail at the bottom.\n// The opponent at the top follows the ball – the It handle is attached to it, so you feel where it is.\n\nstate.me = 0;\nstate.opponent = 0;\nspeak(\"Pong! Your paddle is at the bottom. The higher the tone, the further right the ball is. A clear tone means the ball is above your paddle.\");\n\nonKey(\"Space\", () => speak(`${state.me} to ${state.opponent}`, { interrupt: true }));\n",
+  "levels": [
+    {
+      "id": "l7s6psh27",
+      "name": "Field",
+      "intro": "",
+      "script": "// Field coordinates are relative to the center; world() converts them to Studio coordinates.\nconst CENTER = 180;\nconst world = (x, y) => ({ x: x + CENTER, y });\nconst field = (p) => ({ x: p.x - CENTER, y: p.y });\nconst OPPONENT_Y = 78;\nconst PLAYER_Y = 132;\nconst OPPONENT_SPEED = 20;\n\nconst ball = level.ball(\"Ball\");\nconst opponent = level.entity(\"Opponent\");\nconst opponentGoal = level.zone(\"Opponent Goal\");\nconst playerGoal = level.zone(\"Player Goal\");\n\nopponent.follow({ get position() { return world(field(ball).x, OPPONENT_Y); } }, { speed: OPPONENT_SPEED });\n// Let the It handle follow the live Ball position.\nit.switchTo(ball);\n\nlet serveTimer = 0;\nlet nextServeAngle = 0;\nfunction serve(direction) {\n  ball.stopBall();\n  ball.position = world(0, (OPPONENT_Y + PLAYER_Y) / 2);\n  nextServeAngle = (direction < 0 ? Math.PI : 0) + (Math.random() - 0.5) * 2 * (ball.serveAngle ?? 0.6);\n  serveTimer = 1.5;\n}\n\nfunction point(forMe) {\n  if (forMe) state.me++; else state.opponent++;\n  sound.beep(forMe ? 880 : 220, 300);\n  speak(`${forMe ? \"Your point\" : \"Point for the opponent\"}. ${state.me} to ${state.opponent}.`, { interrupt: true });\n  serve(forMe ? -1 : 1);\n}\n\nserve(1);\npanto.onFrame((dt) => {\n  if (serveTimer > 0) {\n    serveTimer -= dt;\n    if (serveTimer <= 0) ball.launch({ angle: nextServeAngle });\n    return;\n  }\n  if (playerGoal.contains(ball)) return point(false);\n  if (opponentGoal.contains(ball)) return point(true);\n  \n  \n});\n",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 145
+        },
+        "it": {
+          "x": 180,
+          "y": 105
+        }
+      },
+      "view": "full",
+      "objects": [
+        {
+          "id": "o4fhon3j8",
+          "type": "entity",
+          "kind": "enemy",
+          "name": "Opponent",
+          "shape": "circle",
+          "x": 180,
+          "y": 68,
+          "r": 5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "bounceBall": "Ball",
+          "bounceWidth": 16,
+          "bounceDepth": 5
+        },
+        {
+          "id": "o6l3x6lhs",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball",
+          "shape": "circle",
+          "x": 180,
+          "y": 105,
+          "r": 4,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "speed": 40,
+          "serveAngle": 0.6,
+          "bounceAngle": 1,
+          "angle": 0,
+          "bounceSpeedup": 1.02,
+          "bounceHandles": [
+            "me"
+          ],
+          "handleBounceWidth": 16,
+          "handleBounceDepth": 5,
+          "moving": false
+        },
+        {
+          "id": "on5gh6dnd",
+          "type": "zone",
+          "name": "Opponent Goal",
+          "shape": "rect",
+          "x": 140,
+          "y": 60,
+          "w": 80,
+          "h": 5,
+          "speak": ""
+        },
+        {
+          "id": "ohldg37v2",
+          "type": "zone",
+          "name": "Player Goal",
+          "shape": "rect",
+          "x": 140,
+          "y": 150,
+          "w": 80,
+          "h": 5,
+          "speak": ""
+        },
+        {
+          "id": "o0olt2kb2",
+          "type": "graph",
+          "name": "Graph 1",
+          "points": [
+            {
+              "x": 140,
+              "y": 145,
+              "entry": true
+            },
+            {
+              "x": 180,
+              "y": 145,
+              "entry": true
+            },
+            {
+              "x": 220,
+              "y": 145,
+              "entry": true
+            }
+          ],
+          "edges": [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "capture": 20,
+          "junction": 3.5,
+          "breakaway": 40,
+          "sinkRadius": 0,
+          "sinkDepth": 0,
+          "handles": "me"
+        },
+        {
+          "id": "ofscmm4nr",
+          "type": "wall",
+          "name": "",
+          "points": [
+            {
+              "x": 140,
+              "y": 60
+            },
+            {
+              "x": 220,
+              "y": 60
+            },
+            {
+              "x": 220,
+              "y": 155
+            },
+            {
+              "x": 140,
+              "y": 155
+            }
+          ],
+          "closed": true,
+          "bounceBall": "Ball"
+        }
+      ]
+    }
+  ],
+  "startLevel": null,
+  "assets": [],
+  "settings": {
+    "lang": "en-US",
+    "device": "ember",
+    "boundary": false
+  },
+  "folderSlugs": {
+    "ly6fvonn9": "field"
+  }
+}

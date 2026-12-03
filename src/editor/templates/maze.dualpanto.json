@@ -3,7 +3,6 @@
   "id": "tpl_maze",
   "name": "Maze (2 levels)",
   "description": "Two levels: a hallway with walls, then a rail. Shows how to switch levels.",
-  "kind": "game",
   "script": "// Main script: intro, score and level control.\n// What happens inside a single level is in that level's script.\n\nstate.start = Date.now();\n\n// R = start over\nonKey(\"r\", () => {\n  state.start = Date.now();\n  panto.loadLevel(\"Hallway\");\n});\n\npanto.onLevel((level) => log(\"Level started: \" + level.name));\n",
   "levels": [
     {
