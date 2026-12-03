@@ -33,7 +33,7 @@ import {
 import { API_DTS, API_HTML } from './editor/api-docs.js';
 import { FREESOUND_API_TOKEN } from './editor/freesound-config.js';
 import { ask, askText } from './editor/dialogs.js';
-import { renderLauncher, setLauncherLocked } from './editor/launcher.js';
+import { renderLauncher, setLauncherLocked, drawLauncherPreviews } from './editor/launcher.js';
 
 /** Shown in the console at startup – makes it obvious when the browser serves an old copy. */
 export const BUILD = '2026-10-22 · new layout';
@@ -1735,6 +1735,7 @@ function showView() {
   const changed = document.documentElement.dataset.view !== view;
   document.documentElement.dataset.view = view;
   $('#workspace').inert = view !== 'designer';
+  if (changed && view === 'launcher') drawLauncherPreviews(); // screens had no size while hidden
   if (changed && view === 'designer') {
     // the editor was hidden: redraw the canvases at their size
     requestAnimationFrame(() => {
@@ -2232,6 +2233,7 @@ async function init() {
   // a game or app from the launcher runs as a copy; its own id keeps its saved state (e.g. high scores) apart
   renderLauncher(TEMPLATES, (t) => run({ project: { ...t.project(), id: `launcher-${t.key}` } }));
   window.addEventListener('hashchange', showView);
+  window.addEventListener('resize', () => document.documentElement.dataset.view === 'launcher' && drawLauncherPreviews());
   showView();
   $('#voice-status').addEventListener('click', toggleVoice);
   $('#btn-connect').addEventListener('click', toggleDevice);
