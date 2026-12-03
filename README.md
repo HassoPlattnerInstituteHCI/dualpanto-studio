@@ -76,7 +76,11 @@ Notes:
 
 The page opens on the **launcher**. On the left are the **Games** and **Apps** to play directly. They stay locked ("First connect a device") until a DualPanto is connected via the device pill or the button in the middle; the emulator doesn't unlock them. A game or app runs in the run view, and Esc goes back to the launcher. On the right, **App Designer** opens the editor described below (URL `#designer`, so a reload stays there); the logo in the top bar goes back to the launcher.
 
-Which column a template goes in is set by `"kind": "game"` or `"kind": "app"` in its `.dualpanto.json` file in `src/editor/templates/`. Templates without a `kind` (Hello Panto, Empty project) appear only in the App Designer's "New project".
+The launcher's games and apps are **separate from the templates** of "New project": they live in `src/launcher/`. `catalog.json` lists them in order, each with its column: `{ "file": "games/pong.dualpanto.json", "kind": "game" }` (or `"app"`). Every file is an ordinary exported project, so to add or update one: build it in the App Designer, **Export**, put the file in `src/launcher/games/` or `src/launcher/apps/` and list it in `catalog.json`.
+
+**Preview picture:** each tile shows one level of the project. In the App Designer, the level panel has a **Launcher** row: **Preview** picks the level the tile shows (one per project; without a choice it's the first playable level), and **Preview only** marks a level that exists just for that picture – it is skipped when the program is played (it doesn't start there, `nextLevel()` and `levels` leave it out; ▶ Test can still open it). Use it for games whose start level looks empty because the script builds everything.
+
+The launcher has two looks. In dark mode it is an arcade hall (neon, scanlines); the **Arcade look** switch in the top bar turns that off. In light mode it looks like the rest of the Studio.
 
 ## Layout
 
@@ -213,7 +217,8 @@ src/panto/piper-worker.js   Piper speech computed in a Web Worker
 src/panto/geometry.js       2D helpers
 src/editor/assets.js        sound storage (IndexedDB), export/import as Base64
 src/editor/folder.js        read/write a project as a folder (File System Access API)
-src/editor/launcher.js      launcher start page: game/app tiles and the device lock
+src/editor/launcher.js      launcher start page: game/app tiles, previews, device lock, look switch
+src/launcher/               the launcher's games and apps: catalog.json + exported projects
 src/editor/*                code editor, level editor, renderer, templates, API docs
 ```
 

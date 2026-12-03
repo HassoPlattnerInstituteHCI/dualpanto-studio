@@ -34,6 +34,7 @@ import { API_DTS, API_HTML } from './editor/api-docs.js';
 import { FREESOUND_API_TOKEN } from './editor/freesound-config.js';
 import { ask, askText } from './editor/dialogs.js';
 import { renderLauncher, setLauncherLocked, drawLauncherPreviews } from './editor/launcher.js';
+import { loadCatalog } from './launcher/catalog.js';
 
 /** Shown in the console at startup – makes it obvious when the browser serves an old copy. */
 export const BUILD = '2026-10-22 · new layout';
@@ -261,7 +262,9 @@ function renderSidebar() {
         // name and badges lie on the preview, so a card is only as tall as its picture
         h('span', { class: 'level-label' },
           h('span', { class: 'level-name' }, level.name),
-          i === 0 ? h('span', { class: 'badge', title: 'The program starts with the top level' }, 'Start') : null)
+          level === p.levels.find((l) => !l.previewOnly) ? h('span', { class: 'badge', title: 'The program starts with the top playable level' }, 'Start') : null,
+          level.previewOnly ? h('span', { class: 'badge badge-muted', title: 'Only a picture for the launcher: skipped when playing' }, 'Preview only')
+            : level.launcherPreview ? h('span', { class: 'badge badge-muted', title: 'The launcher shows this level on the tile' }, 'Preview') : null)
       ),
       h(
         'div',
@@ -1236,12 +1239,35 @@ function renderProps(obj) {
     area.value = level.view ?? 'full';
     area.addEventListener('change', () => setAreaMode(area.value));
     const count = level.objects.length;
+    // launcher: which level the tile shows, and levels that exist only for that picture
+    const launcherCheck = (key, label, title, onChange) => {
+      const c = h('input', { type: 'checkbox', checked: !!level[key] });
+      c.addEventListener('change', () => {
+        onChange(c.checked);
+        scheduleSave();
+        renderSidebar();
+        renderProps(null);
+      });
+      return h('label', { class: 'check', title }, c, label);
+    };
+    const launcherRow = [
+      launcherCheck('launcherPreview', 'Preview', 'The launcher shows this level on the tile of this game. One level per project.', (on) => {
+        for (const l of app.project.levels) delete l.launcherPreview;
+        if (on) level.launcherPreview = true;
+      }),
+      launcherCheck('previewOnly', 'Preview only', 'Only a picture for the launcher: skipped when the program is played', (on) => {
+        if (on) level.previewOnly = true;
+        else delete level.previewOnly;
+      }),
+    ];
     panel.append(
       propsTitle('Level', name, test, 'The name of the level; scripts load it by this name.'),
       h('div', { class: 'props-grid' },
         ...propRow('Area', area, 'The part both handles can reach that this level uses: the largest square or rhombus inside it, or all of it. Keys 1, 2 and 0 on the canvas.'),
         ...propRow('Says', intro),
-        ...propRow('Start', [spawnInfo('me', 'Me'), spawnInfo('it', 'It')], 'Where the handles move to when the level loads')),
+        ...propRow('Start', [spawnInfo('me', 'Me'), spawnInfo('it', 'It')], 'Where the handles move to when the level loads'),
+        ...propRow('Launcher', h('span', { class: 'launcher-checks' }, ...launcherRow),
+          'Without a choice the launcher shows the first playable level.')),
       h('p', { class: 'muted small props-count' }, `${count} object${count === 1 ? '' : 's'}. ${count ? 'Select one to edit it.' : 'Pick a tool above to add one.'}`),
       // native append() would print a missing button as "null"
       ...(count ? [h('button', { class: 'btn btn-danger btn-sm', title: 'Undo brings them back', onclick: clearLevel }, 'Remove all objects')] : [])
@@ -2291,8 +2317,11 @@ async function init() {
   $('#btn-stop').addEventListener('click', stopRun);
   $('#btn-restart').addEventListener('click', () => run(app.lastRun));
   $('#btn-launcher-connect').addEventListener('click', toggleDevice);
-  // a game or app from the launcher runs as a copy; its own id keeps its saved state (e.g. high scores) apart
-  renderLauncher(TEMPLATES, (t) => run({ project: { ...t.project(), id: `launcher-${t.key}` } }));
+  // launcher games/apps come from src/launcher/catalog.json (not from the templates). Each runs as a
+  // copy; its own id keeps its saved state (e.g. high scores) apart
+  loadCatalog()
+    .then((entries) => renderLauncher(entries, (e) => run({ project: { ...e.project(), id: `launcher-${e.key}` } })))
+    .catch((err) => log('error', err.message));
   window.addEventListener('hashchange', showView);
   window.addEventListener('resize', () => document.documentElement.dataset.view === 'launcher' && drawLauncherPreviews());
   showView();

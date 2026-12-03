@@ -3,8 +3,6 @@
   "id": "tpl_lines",
   "name": "Line drawing",
   "description": "Vector drawing: say draw and stop to draw lines with Me; every line becomes a rail that It snaps onto, so you can trace what you drew.",
-  "kind": "app",
-  "preview": [{"type": "rail", "points": [{"x": 155, "y": 132}, {"x": 155, "y": 102}, {"x": 180, "y": 78}, {"x": 205, "y": 102}, {"x": 205, "y": 132}, {"x": 155, "y": 132}]}, {"type": "rail", "points": [{"x": 172, "y": 132}, {"x": 172, "y": 112}, {"x": 188, "y": 112}, {"x": 188, "y": 132}]}],
   "script": "// Line drawing on the DualPanto (prototype): draw lines with Me, feel them with It.\n//\n// Me draws: say \"draw\", move Me, say \"stop\" – the path becomes a line.\n// It traces: move It with your other hand; it snaps onto the lines and follows them.\n//\n// Voice commands (say them any time):\n//   \"draw\", \"stop\"   start a line, end it (also ends \"show\")\n//   \"show\"           It moves along every line on its own\n//   \"undo\"           removes the last line\n//   \"clear all\"      removes every line\n//\n// The first run downloads the small on-device speech model (about 24 MB) and caches it.\n\nvoid voice.prepareIntents();\n",
   "levels": [
     {

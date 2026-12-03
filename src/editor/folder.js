@@ -140,6 +140,8 @@ export async function readProjectFromFolder(dir, { projectId } = {}) {
       intro: data.intro ?? '',
       spawn: data.spawn ?? {},
       view: data.view ?? 'full',
+      ...(data.launcherPreview ? { launcherPreview: true } : {}),
+      ...(data.previewOnly ? { previewOnly: true } : {}),
       objects: data.objects ?? [],
       script: (levelsDir ? await readText(levelsDir, `${slug}.js`) : '') ?? '',
     };
@@ -245,6 +247,8 @@ export async function writeProjectToFolder(dir, project) {
       spawn: level.spawn ?? {},
       // only written when set, so existing level files stay unchanged
       ...(level.view && level.view !== 'full' ? { view: level.view } : {}),
+      ...(level.launcherPreview ? { launcherPreview: true } : {}),
+      ...(level.previewOnly ? { previewOnly: true } : {}),
       objects: level.objects ?? [],
     });
     if (await writeTextIfChanged(levelsDir, `${slug}.json`, data)) written.push(`levels/${slug}.json`);

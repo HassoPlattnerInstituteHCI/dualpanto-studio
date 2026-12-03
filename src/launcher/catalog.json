@@ -1,0 +1,38 @@
+[
+  {
+    "file": "games/pong.dualpanto.json",
+    "kind": "game"
+  },
+  {
+    "file": "games/pacman.dualpanto.json",
+    "kind": "game"
+  },
+  {
+    "file": "games/snake.dualpanto.json",
+    "kind": "game"
+  },
+  {
+    "file": "games/maze.dualpanto.json",
+    "kind": "game"
+  },
+  {
+    "file": "games/collect.dualpanto.json",
+    "kind": "game"
+  },
+  {
+    "file": "games/tag.dualpanto.json",
+    "kind": "game"
+  },
+  {
+    "file": "apps/paint.dualpanto.json",
+    "kind": "app"
+  },
+  {
+    "file": "apps/lines.dualpanto.json",
+    "kind": "app"
+  },
+  {
+    "file": "apps/voice.dualpanto.json",
+    "kind": "app"
+  }
+]
