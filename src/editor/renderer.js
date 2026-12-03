@@ -55,7 +55,7 @@ export function fitView(canvas, bounds, margin = 16, { zoom = 1, pan = { x: 0, y
 }
 
 export function drawWorld(ctx, view, scene, opts = {}) {
-  const c = palette();
+  const c = { ...palette(), ...opts.palette }; // opts.palette: other colors, e.g. the launcher's neon previews
   const { scale } = view;
   ctx.save();
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);

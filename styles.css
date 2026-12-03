@@ -196,30 +196,53 @@ a.brand { color: inherit; text-decoration: none; border-radius: 7px; }
 a.brand:hover .brand-name { color: var(--accent); }
 
 /* ---------- launcher ---------- */
+/* Fills the window; tiles, gaps and text grow with the screen (clamp). Two looks: the plain
+   Studio look (default rules) and .arcade (dark hall, neon, scanlines). The "Arcade look"
+   switch in the top bar toggles the class; launcher.js remembers the choice. */
 .launcher {
+  --gap: clamp(12px, 1.4vw, 28px);
+  --tile-min: clamp(170px, 13vw, 320px);
   flex: 1; min-height: 0; overflow: auto;
-  width: 100%; max-width: 1400px; margin: 0 auto; padding: 24px;
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 20px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 19vw, 400px);
+  grid-template-rows: minmax(0, 1fr); /* exactly the window height; both cards stretch to it */
+  gap: var(--gap); padding: var(--gap);
 }
 .launcher-library {
-  position: relative; min-height: 360px; padding: 20px;
+  position: relative; display: flex; flex-direction: column; min-height: 0; padding: calc(var(--gap) * 0.9);
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
 }
-.launcher-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-.launcher-col h2 {
-  margin: 0 0 12px; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted);
+.launcher-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--gap) * 1.2); }
+.launcher-col { position: relative; display: flex; flex-direction: column; min-height: 0; }
+/* thin separator line in the middle of the gap between Games and Apps */
+.launcher-col + .launcher-col::before {
+  content: ''; position: absolute; top: 4px; bottom: 4px; left: calc(var(--gap) * -0.6); width: 1px;
+  background: var(--border);
 }
-.launcher-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.launcher-col h2 {
+  margin: 0 0 12px; font-size: clamp(12px, 0.75vw, 15px); font-weight: 650; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--fg-muted);
+}
+/* the tiles share the height: --rows (set by launcher.js) equal rows in both columns, so all tiles match */
+.launcher-tiles {
+  flex: 1; min-height: 0; display: grid; gap: calc(var(--gap) * 0.6);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min)), 1fr));
+  grid-template-rows: repeat(var(--rows, 3), minmax(0, 1fr));
+}
 .launcher-tile {
-  display: flex; flex-direction: column; gap: 6px; min-height: 96px; padding: 14px; text-align: left;
+  display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; padding: 10px 10px 12px; text-align: left; color: inherit;
   border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); cursor: pointer;
 }
 .launcher-tile:hover { border-color: var(--accent); }
-.launcher-tile:focus-visible, .launcher-designer:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.launcher-tile strong { font-size: 15px; }
-.launcher-tile span {
-  font-size: 12.5px; color: var(--fg-muted);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+.launcher-tile:focus-visible, .launcher-designer:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.launcher-screen-wrap {
+  position: relative; display: block; flex: 1; min-height: 40px; overflow: hidden; /* the screen takes the rest of the tile */
+  border-radius: 6px; border: 1px solid var(--border); background: var(--stage-bg);
+}
+.launcher-screen { display: block; width: 100%; height: 100%; }
+.launcher-tile strong { margin-top: 4px; font-size: clamp(14px, 0.95vw, 19px); }
+.launcher-desc {
+  font-size: clamp(12px, 0.75vw, 14px); color: var(--fg-muted);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 /* locked until a DualPanto is connected: hatched, greyed out, a box in the middle says why */
 .launcher-library.locked .launcher-cols { opacity: 0.45; filter: grayscale(1); }
@@ -229,24 +252,111 @@ a.brand:hover .brand-name { color: var(--accent); }
 }
 .launcher-lock {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1;
-  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 28px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 32px; text-align: center;
   background: var(--panel); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12);
 }
-.launcher-lock strong { font-size: 16px; }
+.launcher-lock strong { font-size: clamp(16px, 1.1vw, 22px); }
 .launcher-lock span { color: var(--fg-muted); font-size: 13px; }
 .launcher-lock .btn { margin-top: 10px; }
 .launcher-designer {
-  display: flex; flex-direction: column; gap: 8px; min-height: 360px; padding: 20px;
+  display: flex; flex-direction: column; gap: 10px; padding: calc(var(--gap) * 0.9);
   color: inherit; text-decoration: none;
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
 }
 .launcher-designer:hover { border-color: var(--accent); }
-.launcher-designer strong { font-size: 17px; }
-.launcher-designer span { color: var(--fg-muted); font-size: 13px; }
-.launcher-designer-icon { margin-top: auto; align-self: flex-end; color: var(--accent) !important; }
+.launcher-designer strong { font-size: clamp(17px, 1.15vw, 24px); }
+.launcher-designer strong + span { color: var(--fg-muted); font-size: clamp(13px, 0.8vw, 15px); }
+/* the drawing fills the free space of the card and scales with it */
+.launcher-designer-art { flex: 1; min-height: 0; display: grid; place-items: center; color: var(--fg-muted); }
+.launcher-designer-art svg { width: min(100%, 340px); height: 100%; max-height: 300px; }
+.launcher-designer-open { justify-content: center; height: 42px; font-size: clamp(14px, 0.9vw, 17px); }
+/* the look switch sits in the top bar, only on the launcher, and only in dark mode (arcade is dark-only) */
+html[data-view='designer'] .launcher-only { display: none; }
+@media (prefers-color-scheme: light) { .look-switch { display: none; } }
+.look-switch[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
+
+/* ---- arcade look: only in dark mode; in light mode the launcher looks like the rest of the Studio ---- */
+@media (prefers-color-scheme: dark) {
+.launcher.arcade {
+  --neon-a: #ff9a1f;   /* orange, the Studio accent */
+  --neon-b: #36f1ff;   /* cyan */
+  --neon-c: #ff4fd8;   /* magenta */
+  --cabinet: #12141f;
+  --cabinet-edge: #262a3d;
+  --hall-muted: #8d93b5;
+  --arcade-font: 'Courier New', var(--font-mono);
+  color: #e8ecff;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(255, 79, 216, 0.10), transparent 55%),
+    radial-gradient(ellipse at 90% 10%, rgba(54, 241, 255, 0.08), transparent 50%),
+    #0b0c14;
+}
+.arcade .launcher-library, .arcade .launcher-designer { background: var(--cabinet); border-color: var(--cabinet-edge); border-radius: 14px; }
+.arcade .launcher-col h2 {
+  font: 700 clamp(14px, 0.9vw, 19px) var(--arcade-font); letter-spacing: 0.25em;
+  color: var(--neon-b); text-shadow: 0 0 8px rgba(54, 241, 255, 0.6);
+}
+.arcade .launcher-col + .launcher-col h2 { color: var(--neon-c); text-shadow: 0 0 8px rgba(255, 79, 216, 0.6); }
+.arcade .launcher-col + .launcher-col::before { background: linear-gradient(rgba(54, 241, 255, 0.45), rgba(255, 79, 216, 0.45)); }
+/* a tile is a small cabinet: the screen on top, the name in arcade letters below */
+.arcade .launcher-tile {
+  background: linear-gradient(#171a28, #10121c); border-color: var(--cabinet-edge); border-radius: 12px;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.arcade .launcher-tile:hover, .arcade .launcher-tile:focus-visible {
+  border-color: var(--neon-a); transform: translateY(-2px);
+  box-shadow: 0 0 0 1px var(--neon-a), 0 0 18px rgba(255, 154, 31, 0.45);
+}
+.arcade .launcher-tile:focus-visible, .arcade .launcher-designer:focus-visible { outline-color: var(--neon-b); }
+.arcade .launcher-screen-wrap {
+  border: 0; border-radius: 8px; background: #05060b;
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 24px rgba(0, 0, 0, 0.9);
+}
+/* scanlines and a soft glass reflection over the screen */
+.arcade .launcher-screen-wrap::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.07), transparent 40%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
+}
+.arcade .launcher-tile strong { font: 700 clamp(14px, 0.95vw, 19px) var(--arcade-font); letter-spacing: 0.08em; text-transform: uppercase; }
+.arcade .launcher-desc { color: var(--hall-muted); }
+.arcade .launcher-library.locked .launcher-cols { opacity: 0.35; }
+.arcade .launcher-library.locked::after { background: repeating-linear-gradient(135deg, transparent 0 11px, rgba(255, 255, 255, 0.06) 11px 12px); }
+.arcade .launcher-lock {
+  background: #07080e; border: 2px solid var(--neon-a);
+  box-shadow: 0 0 24px rgba(255, 154, 31, 0.35), 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.arcade .launcher-lock strong {
+  font: 700 clamp(17px, 1.2vw, 24px) var(--arcade-font); letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--neon-a); text-shadow: 0 0 10px rgba(255, 154, 31, 0.7);
+  animation: arcade-blink 1.6s steps(1) infinite;
+}
+.arcade .launcher-lock span, .arcade .launcher-designer strong + span { color: var(--hall-muted); }
+@keyframes arcade-blink { 50% { opacity: 0.35; } }
+.arcade .launcher-designer { transition: border-color 0.15s, box-shadow 0.15s; }
+.arcade .launcher-designer:hover { border-color: var(--neon-a); box-shadow: 0 0 18px rgba(255, 154, 31, 0.35); }
+.arcade .launcher-designer strong {
+  font: 700 clamp(17px, 1.2vw, 24px) var(--arcade-font); letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--neon-a); text-shadow: 0 0 8px rgba(255, 154, 31, 0.55);
+}
+.arcade .launcher-designer-art { color: var(--neon-b); filter: drop-shadow(0 0 6px rgba(54, 241, 255, 0.55)); }
+.arcade .launcher-designer-open { box-shadow: 0 0 16px rgba(255, 154, 31, 0.45); }
+@media (prefers-reduced-motion: reduce) {
+  .arcade .launcher-lock strong { animation: none; }
+  .arcade .launcher-tile { transition: none; }
+  .arcade .launcher-tile:hover, .arcade .launcher-tile:focus-visible { transform: none; }
+}
+} /* end of the arcade look (dark mode) */
+/* short screens: one line of description, so the preview screens keep their size */
+@media (max-height: 800px) { .launcher-desc { -webkit-line-clamp: 1; } }
 @media (max-width: 860px) {
+  /* narrow screens: one column, scroll, fixed 4:3 screens */
   .launcher, .launcher-cols { grid-template-columns: 1fr; }
-  .launcher-designer { min-height: 0; }
+  .launcher-col + .launcher-col::before { display: none; }
+  .launcher { grid-template-rows: auto; }
+  .launcher-tiles { grid-template-rows: none; }
+  .launcher-screen-wrap { flex: none; aspect-ratio: 4 / 3; }
 }
 
 /* ---------- workspace ---------- */

@@ -68,6 +68,7 @@
     </div>
     <input id="file-import" type="file" accept=".json,application/json" hidden />
     <div class="spacer"></div>
+    <button id="btn-look" class="btn btn-secondary btn-sm look-switch launcher-only" aria-pressed="true" title="Switch between the arcade look and the plain Studio look">Arcade look</button>
     <div class="device device-menu">
       <button id="device-status" class="pill pill-menu" data-state="emulator" aria-haspopup="menu" aria-expanded="false" aria-controls="device-menu" title="Connect a DualPanto, self-test and calibration">Emulator</button>
       <div id="device-menu" class="menu menu-right" role="menu" hidden></div>
@@ -238,7 +239,7 @@
   </main>
 
   <!-- Launcher: the start page. Games and apps are played directly; they unlock once a DualPanto is connected. -->
-  <section id="launcher" class="launcher" aria-label="Launcher">
+  <section id="launcher" class="launcher arcade" aria-label="Launcher">
     <div class="launcher-library">
       <div id="launcher-cols" class="launcher-cols">
         <section class="launcher-col" aria-labelledby="launcher-games-title">
@@ -259,9 +260,17 @@
     <a class="launcher-designer" href="#designer">
       <strong>App Designer</strong>
       <span>Build your own games and apps: draw levels, write the script, test in the emulator.</span>
-      <span class="launcher-designer-icon" aria-hidden="true">
-        <svg viewBox="0 0 48 32" width="64" height="44"><rect x="2" y="2" width="44" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M14 23l1.5-5.5L28 5l4 4-12.5 12.5zM25.5 7.5l4 4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      <!-- a level being drawn: frame, walls, Me, It and a pencil; fills the free space of the card -->
+      <span class="launcher-designer-art" aria-hidden="true">
+        <svg viewBox="0 0 120 96" preserveAspectRatio="xMidYMid meet">
+          <rect x="4" y="4" width="112" height="76" rx="6" fill="none" stroke="currentColor" stroke-width="3"/>
+          <path d="M22 22v34h30M74 22h24v24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".55"/>
+          <circle cx="38" cy="40" r="5" fill="var(--c-me)"/>
+          <circle cx="60" cy="68" r="5" fill="var(--c-it)"/>
+          <path d="M70 86l3-11 30-30 8 8-30 30zM98 50l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+        </svg>
       </span>
+      <span class="btn btn-primary launcher-designer-open">Open App Designer</span>
     </a>
   </section>
 

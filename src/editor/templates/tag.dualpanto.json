@@ -4,6 +4,7 @@
   "name": "Tag (It moves)",
   "description": "It hides in random places, a tone tells you the distance. Shows it.moveTo and every().",
   "kind": "game",
+  "preview": [{"type": "zone", "shape": "circle", "x": 180, "y": 100, "r": 36}, {"type": "zone", "shape": "circle", "x": 180, "y": 100, "r": 22}, {"type": "zone", "shape": "circle", "x": 180, "y": 100, "r": 9}, {"type": "entity", "shape": "circle", "x": 180, "y": 100, "r": 4, "color": "#b07cff"}],
   "script": "// Main script: greeting and score.\nstate.score = 0;\nspeak(\"Tag! It is hiding. The closer you get, the higher the tone.\");\n",
   "levels": [
     {
