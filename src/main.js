@@ -33,6 +33,7 @@ import {
 import { API_DTS, API_HTML } from './editor/api-docs.js';
 import { FREESOUND_API_TOKEN } from './editor/freesound-config.js';
 import { ask, askText } from './editor/dialogs.js';
+import { renderLauncher, setLauncherLocked } from './editor/launcher.js';
 
 /** Shown in the console at startup – makes it obvious when the browser serves an old copy. */
 export const BUILD = '2026-10-22 · new layout';
@@ -1725,6 +1726,22 @@ function updateDeviceUi() {
   connect.disabled = !serial && !SerialDevice.isSupported();
   // go home needs the real device, the emulator has no gap
   $('#btn-go-home').hidden = !(serial && app.device.connected);
+  setLauncherLocked(!(serial && app.device.connected));
+}
+
+/** Launcher (start page) or App Designer (#designer), from the URL – so a reload stays in the same view. */
+function showView() {
+  const view = location.hash === '#designer' ? 'designer' : 'launcher';
+  const changed = document.documentElement.dataset.view !== view;
+  document.documentElement.dataset.view = view;
+  $('#workspace').inert = view !== 'designer';
+  if (changed && view === 'designer') {
+    // the editor was hidden: redraw the canvases at their size
+    requestAnimationFrame(() => {
+      app.levelEditor?.draw();
+      app.code?.layout();
+    });
+  }
 }
 
 async function toggleDevice() {
@@ -1878,6 +1895,7 @@ me.onMove((p) => {
 
 async function run({ startLevel, project: override } = {}) {
   stopRun();
+  app.lastRun = { startLevel, project: override }; // Restart runs the same again
   syncScripts();
   saveNow();
   app.code?.clearErrors();
@@ -1922,7 +1940,7 @@ function updateRunUi() {
   const running = !!app.runtime?.running;
   const wasRunning = !$('#run-view').hidden;
   $('#run-view').hidden = !running;
-  $('#workspace').inert = running;
+  $('#workspace').inert = running || document.documentElement.dataset.view !== 'designer';
   document.querySelector('.topbar').inert = running;
   document.body.classList.toggle('is-running', running);
   if (wasRunning && !running) {
@@ -2208,8 +2226,13 @@ async function init() {
   });
   $('#btn-run').addEventListener('click', () => run());
   $('#btn-stop').addEventListener('click', stopRun);
-  $('#btn-restart').addEventListener('click', () => run());
+  $('#btn-restart').addEventListener('click', () => run(app.lastRun));
   $('#btn-go-home').addEventListener('click', () => goHome());
+  $('#btn-launcher-connect').addEventListener('click', toggleDevice);
+  // a game or app from the launcher runs as a copy; its own id keeps its saved state (e.g. high scores) apart
+  renderLauncher(TEMPLATES, (t) => run({ project: { ...t.project(), id: `launcher-${t.key}` } }));
+  window.addEventListener('hashchange', showView);
+  showView();
   $('#voice-status').addEventListener('click', toggleVoice);
   $('#btn-connect').addEventListener('click', toggleDevice);
   $('#device-status').addEventListener('click', () => toggleDeviceMenu());
@@ -2356,13 +2379,16 @@ async function init() {
     // zoom keys work while a level is open, even if the canvas has no focus
     const t = e.target;
     const typing = t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], .monaco-editor, .menu');
-    if (!typing && !app.runtime?.running && currentLevel() && app.levelEditor?.handleViewKey(e)) {
+    const designer = document.documentElement.dataset.view === 'designer';
+    if (!typing && designer && !app.runtime?.running && currentLevel() && app.levelEditor?.handleViewKey(e)) {
       e.preventDefault();
       return;
     }
     if (mod && e.key === 'Enter') {
       e.preventDefault();
-      run();
+      // while running: restart what runs; otherwise run the open project (designer only)
+      if (app.runtime?.running) run(app.lastRun);
+      else if (designer) run();
     } else if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       syncScripts();
