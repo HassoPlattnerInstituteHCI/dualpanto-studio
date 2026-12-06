@@ -23,14 +23,15 @@ export const MSG = Object.freeze({
   INVALID_DATA: 0x06,
   POSITION: 0x10,
   GRAPH_STATE: 0x11, // revision 7: a handle entered or left a haptic graph
+  HOME_POSITION: 0x12, // sent after connecting and on GET_HOME_POSITION: where the handles rest at home (homePosition)
   DEBUG_LOG: 0x20,
   TRANSITION_ENDED: 0x93, // sent by the device although it is in the host range
   PID_CALIBRATION_ENDED: 0x94, // revision 7
   CONTACT_CALIBRATION_ENDED: 0x95, // revision 7
-  HOMING_ENDED: 0x96, // revision 7; homing itself isn't implemented in the firmware yet (result 0x03)
   // host -> device
   SYNC_ACK: 0x80,
   HEARTBEAT_ACK: 0x81,
+  GET_HOME_POSITION: 0x82, // answered with HOME_POSITION
   MOTOR: 0x90,
   PID: 0x91,
   SPEED: 0x92,
@@ -48,7 +49,7 @@ export const MSG = Object.freeze({
   CALIBRATE_PID: 0xab, // revision 7
   CONTACT_PARAMETERS: 0xac, // revision 7, tracked
   CALIBRATE_CONTACT: 0xad, // revision 7
-  HOME: 0xae, // revision 7; answered with HOMING_ENDED
+  GO_HOME: 0xaf, // drives the handles into the gap of their home; answered with TRANSITION_ENDED
   // haptic graphs, revision 7
   CREATE_GRAPH: 0xb0,
   ADD_GRAPH_NODES: 0xb1,
@@ -142,6 +143,7 @@ export function withPacketId(packet, id) {
 export const build = {
   syncAck: () => encodePacket(MSG.SYNC_ACK),
   heartbeatAck: () => encodePacket(MSG.HEARTBEAT_ACK),
+  getHomePosition: () => encodePacket(MSG.GET_HOME_POSITION),
   motor: (control, index, x, y, rot) =>
     encodePacket(MSG.MOTOR, new PayloadWriter(14).u8(control).u8(index).f32(x).f32(y).f32(rot).bytes()),
   speed: (index, speed) => encodePacket(MSG.SPEED, new PayloadWriter(5).u8(index).f32(speed).bytes()),
@@ -197,7 +199,7 @@ export const build = {
   disableGraph: (index, id) => encodePacket(MSG.DISABLE_GRAPH, new PayloadWriter(3).u8(index).u16(id).bytes()),
   setGraphSinks: (index, id, radius, depth) =>
     encodePacket(MSG.SET_GRAPH_SINKS, new PayloadWriter(11).u8(index).u16(id).f32(radius).f32(depth).bytes()),
-  /** The current direction of the handles becomes the reference direction (no reply). */
+  /** Set home (no reply): the handles held in their gap become the home position, encoder zeros saved. Older firmware only resets the handle direction with it. */
   calibratePanto: () => encodePacket(MSG.CALIBRATE_PANTO),
   /** Revision 7: automatic tuning of the linkage motors' P and D gains, up to ~4 min; ends with PID_CALIBRATION_ENDED. */
   calibratePid: (index) => encodePacket(MSG.CALIBRATE_PID, new PayloadWriter(1).u8(index).bytes()),
@@ -205,12 +207,20 @@ export const build = {
    * Stiffness and damping of walls and the freeze, until the next restart. A negative value goes back to the
    * hardware config (max added damping: back to its default).
    */
-  contactParameters: (index, stiffness, damping, maxAddedDamping) =>
-    encodePacket(MSG.CONTACT_PARAMETERS, new PayloadWriter(13).u8(index).f32(stiffness).f32(damping).f32(maxAddedDamping).bytes()),
-  /** Searches the contact stiffness and damping where the handle is now, ~20 s; ends with CONTACT_CALIBRATION_ENDED. */
+  /**
+   * Contact parameters. impactGain and springRelease are optional (older firmware reads only the first three); NaN
+   * leaves one unchanged, so the spring release can be sent without touching the impact gain.
+   */
+  contactParameters: (index, stiffness, damping, maxAddedDamping, impactGain, springRelease) => {
+    const extra = springRelease !== undefined ? 2 : impactGain !== undefined ? 1 : 0;
+    const w = new PayloadWriter(13 + 4 * extra).u8(index).f32(stiffness).f32(damping).f32(maxAddedDamping);
+    if (extra >= 1) w.f32(impactGain ?? NaN);
+    if (extra >= 2) w.f32(springRelease);
+    return encodePacket(MSG.CONTACT_PARAMETERS, w.bytes());
+  },
+  /** Searches stiffness, damping and slip where the handle is now, 1–2 min; ends with CONTACT_CALIBRATION_ENDED. */
   calibrateContact: (index) => encodePacket(MSG.CALIBRATE_CONTACT, new PayloadWriter(1).u8(index).bytes()),
-  /** Homing; ends with one HOMING_ENDED per handle. */
-  home: (index) => encodePacket(MSG.HOME, new PayloadWriter(1).u8(index).bytes()),
+  goHome: (index) => encodePacket(MSG.GO_HOME, new PayloadWriter(1).u8(index).bytes()),
 };
 
 /**
@@ -321,6 +331,12 @@ export function decodePosition(view) {
   return handles;
 }
 
+/** Decodes HOME_POSITION: handle count (u8), then x, y (f32) per handle, device mm. Returns [{ x, y }]. */
+export function decodeHomePosition(view) {
+  const count = Math.min(view.getUint8(0), Math.floor((view.byteLength - 1) / 8));
+  return Array.from({ length: count }, (_, i) => ({ x: view.getFloat32(1 + i * 8, false), y: view.getFloat32(5 + i * 8, false) }));
+}
+
 /** Decodes GRAPH_STATE: panto index (u8), state (u8, 1 entered), graph id (u16). */
 export function decodeGraphState(view) {
   return { index: view.getUint8(0), entered: view.getUint8(1) === 1, id: view.getUint16(2, false) };
@@ -332,16 +348,12 @@ export function decodePidCalibration(view) {
   return { index: view.getUint8(0), result, p: view.getFloat32(2, false), i: view.getFloat32(6, false), d: view.getFloat32(10, false) };
 }
 
-/** Decodes CONTACT_CALIBRATION_ENDED: panto index (u8), result (u8: 0 calibrated, 1 failed, 2 canceled), stiffness, damping (f32). */
+/** Decodes CONTACT_CALIBRATION_ENDED: panto index (u8), result (u8: 0 calibrated, 1 failed, 2 canceled), stiffness, damping (f32), slip (f32, since the slip is calibrated). */
 export function decodeContactCalibration(view) {
   const result = ['calibrated', 'failed', 'canceled'][view.getUint8(1)] ?? 'unknown';
-  return { index: view.getUint8(0), result, stiffness: view.getFloat32(2, false), damping: view.getFloat32(6, false) };
-}
-
-/** Decodes HOMING_ENDED: panto index (u8), result (u8: 0 homed, 1 failed, 2 canceled, 3 not supported). */
-export function decodeHomingEnded(view) {
-  const result = ['homed', 'failed', 'canceled', 'unsupported'][view.getUint8(1)] ?? 'unknown';
-  return { index: view.getUint8(0), result };
+  // the slip (spring release) since the firmware calibrates it; older firmware sends 10 bytes
+  const slip = view.byteLength >= 14 ? view.getFloat32(10, false) : null;
+  return { index: view.getUint8(0), result, stiffness: view.getFloat32(2, false), damping: view.getFloat32(6, false), slip };
 }
 
 /** Results of TRANSITION_ENDED (second payload byte). */

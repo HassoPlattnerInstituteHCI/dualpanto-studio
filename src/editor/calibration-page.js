@@ -1,4 +1,4 @@
-// Calibration overlay (Device → Calibration …): takes the whole window like the run view. On the left the live
+// Calibration overlay (Device → Calibration): takes the whole window like the run view. On the left the live
 // panto view (working areas, handles where they are, their trails and the move targets), on the right the steps of
 // panto/calibration.js as a timeline – done, running now, next – and the log.
 //
@@ -82,11 +82,14 @@ class CalibrationPage {
 
     this.canvas = h('canvas', { class: 'cal-view', 'aria-label': 'Handle positions and move targets' });
     this.readout = h('div', { class: 'cal-readout' });
+    // the play field shift from Set home, with a way back
+    this.fieldInfo = h('div', { class: 'cal-field-info' });
     this.viewWrap = h('div', { class: 'cal-view-wrap' }, this.canvas,
       h('div', { class: 'cal-legend' },
         h('span', { class: 'cal-dot cal-me' }), 'Me', h('span', { class: 'cal-dot cal-it' }), 'It',
         h('span', { class: 'cal-cross' }, '✕'), 'target', h('span', { class: 'cal-ring' }), 'middle'),
-      this.readout);
+      this.readout, this.fieldInfo);
+    this.renderFieldInfo();
     this.logList = h('ol', { class: 'cal-log', 'aria-live': 'polite' });
 
     this.root = h('div', { class: 'cal-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Calibration' },
@@ -139,37 +142,42 @@ class CalibrationPage {
     return li;
   }
 
-  /** Stiffness and damping by hand (CONTACT_PARAMETERS 0xAC), for trying values while debugging. */
+  /** Contact parameters by hand (CONTACT_PARAMETERS 0xAC), for trying values while debugging. */
   buildContactManual() {
-    const field = (label, title) => {
-      const input = h('input', { type: 'number', step: 'any', min: 0, placeholder: 'config', class: 'cal-num', title });
+    const field = (label, title, { placeholder = 'config', max } = {}) => {
+      const input = h('input', { type: 'number', step: 'any', min: 0, max, placeholder, class: 'cal-num', title });
       return { input, el: h('label', { class: 'cal-field' }, h('span', { class: 'field-label' }, label), input) };
     };
     const rows = [0, 1].map((index) => {
       const stiffness = field('Stiffness', 'Force per mm in the wall or away from the frozen position');
       const damping = field('Damping', 'Force per mm/s of handle velocity');
       const maxAdded = field('Max added', 'Max added damping: force per mm/s the passivity controller may add at most, 0 switches it off');
+      const impact = field('Impact', 'Impact gain: force per mm/s of impact speed of a short push out of the wall when the handle hits it, 0 switches it off (default). Empty: unchanged', { placeholder: 'keep' });
+      const slip = field('Slip', 'Spring release: share of the spring force kept when the handle bounces back out of a wall or the freeze, 1 switches it off. Empty: unchanged', { placeholder: 'keep', max: 1 });
       const values = () => ({
         stiffness: parseValue(stiffness.input.value),
         damping: parseValue(damping.input.value),
         maxAddedDamping: parseValue(maxAdded.input.value),
+        impactGain: parseOptional(impact.input.value),
+        springRelease: parseOptional(slip.input.value),
       });
       const apply = h('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.applyContact(index, values()) }, 'Apply');
       const reset = h('button', {
         class: 'btn btn-ghost btn-sm',
-        title: 'Back to the hardware config (not to the calibrated values)',
+        title: 'Back to the hardware config and the defaults (no impact push, slip 0.4), not to the calibrated values',
         onclick: () => {
-          for (const f of [stiffness, damping, maxAdded]) f.input.value = '';
-          this.applyContact(index, { stiffness: -1, damping: -1, maxAddedDamping: -1 });
+          for (const f of [stiffness, damping, maxAdded, impact, slip]) f.input.value = '';
+          // impact: 0 is the default (a negative value would set 0.002); slip: negative is the default 0.4
+          this.applyContact(index, { stiffness: -1, damping: -1, maxAddedDamping: -1, impactGain: 0, springRelease: -1 });
         },
       }, 'Config');
       return { buttons: [apply, reset], el: h('div', { class: 'cal-manual-row' },
-        h('span', { class: 'cal-manual-name' }, HANDLE_NAMES[index]), stiffness.el, damping.el, maxAdded.el, apply, reset) };
+        h('span', { class: 'cal-manual-name' }, HANDLE_NAMES[index]), stiffness.el, damping.el, maxAdded.el, impact.el, slip.el, apply, reset) };
     });
     this.manualRows = rows;
     return h('details', { class: 'cal-manual' },
-      h('summary', {}, 'Set damping by hand'),
-      h('p', { class: 'small muted' }, 'Used until the device restarts, not saved. Overrides the calibrated values; an empty field goes back to the hardware config, not to the calibrated value.'),
+      h('summary', {}, 'Set contact by hand'),
+      h('p', { class: 'small muted' }, 'Used until the device restarts, not saved. Overrides the calibrated values. An empty stiffness, damping or max added goes back to the hardware config, not to the calibrated value; an empty impact or slip stays as it is.'),
       ...rows.map((r) => r.el));
   }
 
@@ -191,9 +199,11 @@ class CalibrationPage {
       }),
       d.on('position', (hs) => this.onPosition(hs)),
       d.on('status', () => this.updateControls()),
-      // a homing corrects the encoders: the position jumps, the old trail would draw a line across
-      d.on('homingEnded', ({ index, result }) => {
-        if (result === 'homed' && this.trails[index]) this.trails[index] = [];
+      c.on('prompt', (p) => this.onPrompt(p)),
+      d.on('fieldOffset', () => {
+        this.trails = [[], []]; // the positions jump with the field
+        this.renderFieldInfo();
+        this.drawSoon();
       }),
       d.on('log', (e) => {
         if (e.level === 'device' && this.inputs.deviceLog.checked) this.addLog('device', e.text);
@@ -213,7 +223,29 @@ class CalibrationPage {
     this.drawSoon();
   }
 
+  /** Shows the pop-up of the running step (Set home waits for the user to move the handles), or hides it (p null). */
+  onPrompt(p) {
+    this.modal?.remove();
+    this.modal = null;
+    if (!p) return;
+    const titleId = 'cal-modal-title';
+    const buttons = p.actions.map((a) => h('button', {
+      class: `btn ${a.primary ? 'btn-primary' : 'btn-ghost'}`,
+      onclick: () => this.calibration.respond(a.id),
+    }, a.label));
+    this.modal = h('div', { class: 'cal-modal-backdrop' },
+      h('div', { class: 'cal-modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
+        h('h2', { id: titleId }, p.title),
+        p.text ? h('p', { class: 'cal-modal-text' }, p.text) : null,
+        p.steps?.length ? h('ol', { class: 'cal-modal-steps' }, ...p.steps.map((t) => h('li', {}, t))) : null,
+        h('div', { class: 'cal-modal-actions' }, ...buttons.slice(1), buttons[0])));
+    this.root.append(this.modal);
+    buttons[0]?.focus();
+  }
+
   onStep({ id, status, summary }) {
+    // setting the home changes the encoder zeros: the position jumps, the old trails would draw a line across
+    if (id === 'sethome' && status === 'passed') this.trails = [[], []];
     this.setStep(id, status, summary);
     if (status === 'running') this.stepStarted = performance.now();
     this.renderPhases();
@@ -279,8 +311,10 @@ class CalibrationPage {
     this.hint.textContent = !connected
       ? 'Connect a DualPanto first (Connect device). The calibration doesn\'t run in the emulator.'
       : running
-        ? 'Running … don\'t hold the handles and keep the workspace clear. Stop releases the motors.'
-        : 'Let go of the handles and keep the workspace clear. Homing and the move test stop the run when they fail. Each step can also run on its own.';
+        ? (this.calibration.stepId === 'sethome'
+          ? 'Set home: move both handles into the gap at the front, then press Continue in the pop-up.'
+          : 'Running … don\'t hold the handles and keep the workspace clear. Stop releases the motors.')
+        : 'The run starts with setting the home, you hold the handles in the gap for it. After that let go and keep the workspace clear. Set home and the move test stop the run when they fail. Each step can also run on its own.';
     this.btnRun.hidden = running;
     this.btnRun.disabled = !ready;
     this.btnSkip.hidden = !running;
@@ -326,7 +360,8 @@ class CalibrationPage {
     if (!this.connected || this.calibration?.running) return;
     this.device.setContactParameters(index, values);
     const text = (v) => (v < 0 ? 'config' : String(v));
-    this.addLog('info', `${HANDLE_NAMES[index]}: contact set to stiffness ${text(values.stiffness)}, damping ${text(values.damping)}, max added damping ${text(values.maxAddedDamping)} (until restart).`);
+    const optional = (label, v, def) => (v === undefined ? '' : `, ${label} ${v < 0 ? def : v}`);
+    this.addLog('info', `${HANDLE_NAMES[index]}: contact set to stiffness ${text(values.stiffness)}, damping ${text(values.damping)}, max added damping ${text(values.maxAddedDamping)}${optional('impact gain', values.impactGain, 'default')}${optional('slip', values.springRelease, 'default (0.4)')} (until restart).`);
   }
 
   /** Esc closes; every other key stays in the overlay, the editor's shortcuts don't see it. */
@@ -446,7 +481,7 @@ class CalibrationPage {
       ctx.globalAlpha = 1;
     }
 
-    // the middle used by the damping step and the PID tuning (100 mm in front of the motors)
+    // the middle used by the contact step and the PID tuning (100 mm in front of the motors)
     if (this.device) {
       const c = this.device.fromDevice(0, -100);
       ctx.strokeStyle = muted;
@@ -519,6 +554,20 @@ class CalibrationPage {
         `${HANDLE_NAMES[index]} ${d ? `x ${d.x.toFixed(1)}  y ${d.y.toFixed(1)}` : '–'}`);
     }), h('span', { class: 'muted' }, 'mm, device coordinates'));
   }
+
+  renderFieldInfo() {
+    const o = this.device.fieldOffset ?? { x: 0, y: 0 };
+    this.fieldInfo.hidden = !this.device.profile?.home;
+    this.fieldInfo.replaceChildren(h('span', {}, this.device.homePosition
+      ? `Play field lined up with the home the device reported (${o.x.toFixed(1)}, ${o.y.toFixed(1)} mm)`
+      : 'Play field not shifted, the device didn\'t report its home'));
+  }
+}
+
+/** An optional value: empty or invalid leaves it unchanged (undefined). */
+function parseOptional(text) {
+  const v = Number(text);
+  return text.trim() === '' || !Number.isFinite(v) || v < 0 ? undefined : v;
 }
 
 function parseValue(text) {

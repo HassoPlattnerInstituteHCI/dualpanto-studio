@@ -5,7 +5,7 @@ import { Emitter } from './emitter.js';
 import {
   BAUD_RATE, REVISION, SUPPORTED_REVISIONS, GRAPH_REVISION, MSG, CONTROL, PANTO_BOTH, TRACKED,
   PacketParser, build, obstaclePackets, graphPackets, withPacketId, decodePosition, decodeGraphState, decodePidCalibration, decodeText,
-  decodeContactCalibration, decodeHomingEnded, MOVE_RESULTS,
+  decodeContactCalibration, decodeHomePosition, MOVE_RESULTS,
 } from './protocol.js';
 import { EMBER_AREAS } from './areas.js';
 
@@ -16,7 +16,10 @@ import { EMBER_AREAS } from './areas.js';
  */
 export const DEVICE_PROFILES = {
   // areas: where each handle can actually go (see areas.js). Without areas the whole rectangle is used.
-  ember: { name: 'DualPanto Ember', width: 360, height: 210, offsetX: -180, topY: 5, areas: EMBER_AREAS },
+  // home: where the play field expects the gap the handles rest in (device mm), the default homePosition of
+  // dualpantoframework (utils/scripts/generateHardwareConfig.js). The field is shifted by the difference to the home
+  // the firmware reports (HOME_POSITION).
+  ember: { name: 'DualPanto Ember', width: 360, height: 210, offsetX: -180, topY: 5, areas: EMBER_AREAS, home: { x: 0, y: -14.3 } },
   versionD: { name: 'DualPanto Version D', width: 320, height: 160, offsetX: -160, topY: -30 },
 };
 
@@ -50,6 +53,10 @@ export class SerialDevice extends Emitter {
     this.openedAt = 0;
     this.lastHeartbeat = 0;
     this.lastPosition = null;
+    // device mm the play field is shifted by, so that it lines up with the home the firmware reports (HOME_POSITION,
+    // after every connect). Firmware that doesn't report it: no shift.
+    this.fieldOffset = { x: 0, y: 0 };
+    this.homePosition = null; // [{ x, y }] device mm, as reported by the firmware
     this.nextPacketId = 1;
     this.trackedQueue = [];
     this.inflight = null;
@@ -63,11 +70,65 @@ export class SerialDevice extends Emitter {
   }
 
   // ---- coordinate transforms --------------------------------------------
+  // the field offset moves the whole play field on the device: walls, objects, targets and the handle positions
   toDevice(p) {
-    return { x: p.x + this.profile.offsetX, y: this.profile.topY - p.y };
+    const o = this.fieldOffset;
+    return { x: p.x + this.profile.offsetX + o.x, y: this.profile.topY - p.y + o.y };
   }
   fromDevice(x, y) {
-    return { x: x - this.profile.offsetX, y: this.profile.topY - y };
+    const o = this.fieldOffset;
+    return { x: x - o.x - this.profile.offsetX, y: this.profile.topY - (y - o.y) };
+  }
+
+  /** Shifts the play field by offset (device mm). { x: 0, y: 0 } puts it back. */
+  setFieldOffset(offset) {
+    this.fieldOffset = { x: offset.x, y: offset.y };
+    this.emit('fieldOffset', this.fieldOffset);
+  }
+
+  /** HOME_POSITION (after the handshake, or asked with requestHomePosition): lines the play field up with it. */
+  _onHomePosition(home) {
+    this.homePosition = home;
+    const offset = this.fieldOffsetFromHome(home);
+    const where = home.map((p, i) => `${['Me', 'It'][i] ?? i} (${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).join(', ');
+    this.emit('homePosition', home);
+    if (!offset) {
+      this._log('info', `Home position: ${where} mm.`);
+      return;
+    }
+    const changed = offset.x !== this.fieldOffset.x || offset.y !== this.fieldOffset.y;
+    this.setFieldOffset(offset);
+    if (changed) {
+      this._log('info', `Home position: ${where} mm. Play field lined up with it (shifted by ${offset.x.toFixed(2)}, ${offset.y.toFixed(2)} mm).`);
+    }
+  }
+
+  /**
+   * Asks the firmware for its home position (GET_HOME_POSITION 0x82) and resolves with [{ x, y }] (device mm) once
+   * HOME_POSITION arrives, which also lines the play field up. Null if there is no answer: older firmware.
+   */
+  requestHomePosition(timeoutMs = 1_000) {
+    return new Promise((resolve) => {
+      const off = this.on('homePosition', (home) => {
+        off();
+        clearTimeout(timer);
+        resolve(home);
+      });
+      const timer = setTimeout(() => {
+        off();
+        resolve(null);
+      }, timeoutMs);
+      this._send(build.getHomePosition());
+    });
+  }
+
+  /** The offset that lines the play field up with the home the device reports (device mm, per handle), or null. */
+  fieldOffsetFromHome(home) {
+    const expected = this.profile.home;
+    const valid = home.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+    if (!expected || !valid.length) return null;
+    const mean = (k) => valid.reduce((sum, p) => sum + p[k], 0) / valid.length;
+    return { x: mean('x') - expected.x, y: mean('y') - expected.y };
   }
   get bounds() {
     return { width: this.profile.width, height: this.profile.height };
@@ -79,6 +140,9 @@ export class SerialDevice extends Emitter {
     this.port = await navigator.serial.requestPort();
     await this.port.open({ baudRate: BAUD_RATE, bufferSize: 8192 });
     this.openedAt = performance.now();
+    // possibly another device: its own HOME_POSITION lines the field up again, older firmware leaves it unshifted
+    this.homePosition = null;
+    if (this.fieldOffset.x || this.fieldOffset.y) this.setFieldOffset({ x: 0, y: 0 });
     this.emit('status', 'opened');
     this._log('info', 'Port opened, waiting for SYNC from the device …');
 
@@ -217,6 +281,11 @@ export class SerialDevice extends Emitter {
         this.emit('log', { level: 'device', text });
         break;
       }
+      case MSG.HOME_POSITION: {
+        if (view.byteLength < 9) break;
+        this._onHomePosition(decodeHomePosition(view));
+        break;
+      }
       case MSG.GRAPH_STATE: {
         if (view.byteLength < 4) break;
         this.emit('graphState', decodeGraphState(view));
@@ -230,11 +299,6 @@ export class SerialDevice extends Emitter {
       case MSG.CONTACT_CALIBRATION_ENDED: {
         if (view.byteLength < 10) break;
         this.emit('contactCalibrated', decodeContactCalibration(view));
-        break;
-      }
-      case MSG.HOMING_ENDED: {
-        if (view.byteLength < 2) break;
-        this.emit('homingEnded', decodeHomingEnded(view));
         break;
       }
       case MSG.TRANSITION_ENDED:
@@ -450,9 +514,44 @@ export class SerialDevice extends Emitter {
   }
   // ---- calibration ----------------------------------------------------------
 
-  /** The direction both handles point to right now becomes their reference direction. */
-  calibrateDirection() {
+  /**
+   * Sets the home position (CALIBRATE_PANTO 0xA5): both handles have to be held in the gap at the front of the device,
+   * handle rotations at zero. The firmware frees the handles, sets the encoder zeros so it sees them at its
+   * homePosition and saves them (also used after a restart). Always both handles, no answer.
+   */
+  setHome() {
     this._send(build.calibratePanto());
+  }
+
+  /**
+   * setHome() and waits for the firmware's debug log about it. Resolves with 'set' (saved), 'outOfReach' (homePosition
+   * can't be reached, nothing saved) or 'noAnswer': older firmware only resets the handle direction with 0xA5 and logs
+   * nothing about the home (the protocol revision is the same, so this is the only way to tell).
+   */
+  setHomeConfirmed(timeoutMs = 2_000) {
+    return new Promise((resolve) => {
+      const finish = (result) => {
+        off();
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const off = this.on('log', (e) => {
+        if (e.level !== 'device') return;
+        if (e.text.includes('Home set and saved')) finish('set');
+        else if (/Set home: .*out of reach/.test(e.text)) finish('outOfReach');
+      });
+      const timer = setTimeout(() => finish('noAnswer'), timeoutMs);
+      this.setHome();
+    });
+  }
+
+  /**
+   * Drives the handles back into the gap of their home (GO_HOME 0xAF): a move to 40 mm in front of it at the speed
+   * set with setSpeed(), then it is pulled into the gap. Each handle reports with "transitionEnded" (landed: within 3 mm of home).
+   * Any motor, freeze or free message cancels it without a result.
+   */
+  goHome(index = PANTO_BOTH) {
+    this._send(build.goHome(index));
   }
 
   /** Whether the firmware can tune its motor gains (CALIBRATE_PID, revision 7). */
@@ -462,7 +561,7 @@ export class SerialDevice extends Emitter {
 
   /**
    * Lets the device tune the linkage motors' PID gains; the handles move on their own for up
-   * to about 4 minutes. Each handle reports with a "pidCalibrated" event. Any motor, freeze or
+   * to about 11 minutes. Each handle reports with a "pidCalibrated" event. Any motor, freeze or
    * free message cancels it.
    */
   tuneMotors(index = PANTO_BOTH) {
@@ -478,15 +577,15 @@ export class SerialDevice extends Emitter {
     this._send(build.calibrateContact(index));
   }
 
-  /** Stiffness and damping of walls and the freeze until the next restart; negative values: hardware config. */
-  setContactParameters(index, { stiffness = -1, damping = -1, maxAddedDamping = -1 } = {}) {
-    this._sendTracked(build.contactParameters(index, stiffness, damping, maxAddedDamping));
+  /**
+   * How walls and the freeze feel, until the next restart. Negative stiffness/damping/maxAddedDamping: hardware config.
+   * Optional: impactGain (push at a wall hit, 0 off, negative 0.002) and springRelease (slip, share of the spring kept
+   * when the handle bounces back, 1 off, negative 0.4); left out or NaN: unchanged.
+   */
+  setContactParameters(index, { stiffness = -1, damping = -1, maxAddedDamping = -1, impactGain, springRelease } = {}) {
+    this._sendTracked(build.contactParameters(index, stiffness, damping, maxAddedDamping, impactGain, springRelease));
   }
 
-  /** Homing (HOME): pushes the handle into the gap at the front and corrects the encoders. Each handle reports with a "homingEnded" event (homed | failed | canceled | unsupported). */
-  home(index = PANTO_BOTH) {
-    this._send(build.home(index));
-  }
 
   // ---- haptic graphs (protocol revision 7) ---------------------------------
   get supportsGraphs() {
@@ -540,5 +639,6 @@ const TYPE_NAMES = {
   [MSG.DISABLE_GRAPH]: 'DISABLE_GRAPH',
   [MSG.SET_GRAPH_SINKS]: 'SET_GRAPH_SINKS',
   [MSG.CONTACT_PARAMETERS]: 'CONTACT_PARAMETERS',
+  [MSG.GET_HOME_POSITION]: 'GET_HOME_POSITION',
 };
 const typeName = (t) => TYPE_NAMES[t] ?? '0x' + t.toString(16);

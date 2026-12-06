@@ -63,6 +63,7 @@
     </div>
     <input id="file-import" type="file" accept=".json,application/json" hidden />
     <div class="spacer"></div>
+    <button id="btn-connect" class="btn btn-secondary" title="Pick the serial port of the DualPanto (CP210x / SLAB_USBtoUART)">Connect device</button>
     <div class="device device-menu">
       <button id="device-status" class="pill pill-menu" data-state="emulator" aria-haspopup="menu" aria-expanded="false" aria-controls="device-menu" title="Connect a DualPanto, self-test and calibration">Emulator</button>
       <div id="device-menu" class="menu menu-right" role="menu" hidden></div>
@@ -240,6 +241,7 @@
       <div class="spacer"></div>
       <button id="voice-status" class="pill pill-voice" data-state="off" hidden title="Turn the microphone on or off">🎤 off</button>
       <span id="run-device" class="pill" data-state="emulator">Emulator</span>
+      <button id="btn-go-home" class="btn btn-secondary" hidden title="Stop the program and drive both handles back into the gap at the front of the device">⌂ Go home</button>
       <button id="btn-restart" class="btn btn-secondary" title="Ctrl/⌘ + Enter">↻ Restart</button>
       <button id="btn-stop" class="btn btn-stop" title="Stop and go back to the editor">■ Stop <kbd>Esc</kbd></button>
     </header>
@@ -261,18 +263,6 @@
       <button class="icon-btn" data-close aria-label="Close">✕</button>
     </div>
     <div id="api-doc" class="api-doc"></div>
-  </dialog>
-
-  <dialog id="dlg-calibrate" class="dialog dialog-narrow">
-    <div class="dialog-head">
-      <h2 id="calibrate-title"></h2>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
-    </div>
-    <div id="calibrate-text" class="calibrate-text"></div>
-    <div class="dialog-actions">
-      <button id="calibrate-go" class="btn btn-primary"></button>
-      <button id="calibrate-cancel" class="btn btn-ghost">Cancel</button>
-    </div>
   </dialog>
 
   <dialog id="dlg-new" class="dialog">

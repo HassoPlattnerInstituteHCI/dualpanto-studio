@@ -1,25 +1,38 @@
-// Automatic calibration of a connected DualPanto (Device → Calibration …).
+// Automatic calibration of a connected DualPanto (Device → Calibration).
 //
 // The steps run in this order, each one can also be run on its own:
-// 1. Homing (HOME 0xAE + HOMING_ENDED 0x96): the position has to be known before anything moves. Each handle pushes
-//    into the gap at the front of the device and the firmware corrects its encoders. Firmware that can't home answers
-//    "not supported" (or nothing), the step is then skipped.
+// 1. Set home (CALIBRATE_PANTO 0xA5): the user holds both handles in the gap at the front of the device, the firmware
+//    sets the encoder zeros to its homePosition and saves them, so the position is known before anything moves (and
+//    after a restart). There is no answer message: the step waits for the firmware's debug log about it, older
+//    firmware (0xA5 only resets the handle direction there) logs nothing and gets a warning. Then it asks for the home
+//    position (GET_HOME_POSITION 0x82 → HOME_POSITION 0x12), which lines the play field up with it.
 // 2. Move test (MOTOR 0x90 + TRANSITION_ENDED 0x93): every handle moves to a few random targets. A quick check that
 //    motors and encoders work at all, before the long tuning moves the handles on their own.
 // 3. PID tuning (CALIBRATE_PID 0xAB + PID_CALIBRATION_ENDED 0x94): tunes the gains for moves, saved on the device.
-// 4. Damping (CALIBRATE_CONTACT 0xAD + CONTACT_CALIBRATION_ENDED 0x95): stiffness and damping of walls and the
-//    freeze, saved on the device. It is calibrated where the handle is, so it moves to the center first.
+// 4. Contact (CALIBRATE_CONTACT 0xAD + CONTACT_CALIBRATION_ENDED 0x95): stiffness, damping and slip (spring release)
+//    of walls and the freeze, saved on the device. It is calibrated where the handle is, so both handles move to the
+//    middle first, then both are calibrated at the same time (1–2 min).
 // 5. Boundary drive: every handle drives along the edge of its workspace. Not implemented in the firmware yet, the
 //    step is only listed.
+// 6. Go home (GO_HOME 0xAF + TRANSITION_ENDED 0x93): the handles drive back into the gap. Parks them, and checks the
+//    home position: a handle only lands within 3 mm of it.
 //
-// Homing and the move test stop a full run when they fail: without them the later steps would move a handle that
-// isn't where the device thinks or doesn't follow its motors. PID and damping are independent of each other.
+// Why this order: every step after Set home relies on the position being right. The move test is a quick check of
+// motors and encoders before the long PID tuning moves the handles on their own. The contact calibration comes after
+// the PID tuning, since its approach to the middle has to land within a few mm, which the tuned gains do better. The
+// boundary drive follows the edge with moves next to it, so it needs the tuned gains and walls that don't shake.
+// Go home parks the handles at the end.
+//
+// Set home and the move test stop a full run when they fail: without them the later steps would move a handle that
+// isn't where the device thinks or doesn't follow its motors.
 //
 // No DOM here; the page (editor/calibration-page.js) listens to the events:
 //   'step'   { id, status, summary, results }   status: idle | running | passed | warning | failed | skipped | unavailable
 //   'log'    { level, text }                    level: info | ok | warn | error
 //   'target' { index, pos }                     the target of a move, pos null when there is none
 //   'state'  { running, stepId }
+//   'prompt' { id, title, text, steps, actions: [{ id, label, primary }] } | null   a pop-up, the step waits for
+//            respond(actionId)
 
 import { Emitter } from './emitter.js';
 import { PANTO_BOTH } from './protocol.js';
@@ -28,10 +41,10 @@ export const HANDLE_NAMES = ['Me', 'It'];
 
 export const CALIBRATION_STEPS = [
   {
-    id: 'home',
-    title: 'Homing',
+    id: 'sethome',
+    title: 'Set home',
     critical: true,
-    text: 'Each handle pushes back into the gap at the front of the device, its zero position, and the device corrects its encoders. About 5 s from in front of the gap, up to 40 s from far away.',
+    text: 'You hold both handles in the gap at the front of the device (where the tips can\'t move further back), handle rotations at zero. The device sets and saves its home position there, also used after a restart.',
   },
   {
     id: 'moves',
@@ -42,12 +55,12 @@ export const CALIBRATION_STEPS = [
   {
     id: 'pid',
     title: 'PID tuning',
-    text: 'The device moves the handles on its own and tunes the gains of the linkage motors, up to about 4 minutes. The result is saved on the device.',
+    text: 'The device moves the handles on its own and tunes the gains of the linkage motors, usually a few minutes, up to about 11 at worst. The result is saved on the device.',
   },
   {
     id: 'contact',
-    title: 'Damping',
-    text: 'Each handle moves to the middle, then the device searches the stiffness and damping of walls and the freeze that it holds without shaking, about 20 s per handle. The result is saved on the device.',
+    title: 'Contact',
+    text: 'Both handles move to the middle, then the device searches the stiffness, damping and slip of walls and the freeze that each handle holds without shaking, 1–2 minutes for both. The result is saved on the device.',
   },
   {
     id: 'boundary',
@@ -55,17 +68,24 @@ export const CALIBRATION_STEPS = [
     available: false,
     text: 'Each handle drives along the edge of its workspace. Not implemented in the firmware yet.',
   },
+  {
+    id: 'gohome',
+    title: 'Go home',
+    text: 'Both handles drive back into the gap and rest there. A handle only lands within 3 mm of the home position, so this also checks it.',
+  },
 ];
 
-// Homing: up to about 40 s from far away (protocol.md 0xAE), with margin.
-const HOMING_TIMEOUT_MS = 90_000;
-// The firmware's debug log after a homing, with the correction (serial.cpp sendHomingResults).
-const HOMED_LOG_WAIT_MS = 1_000;
-const HOMED_LOG = /Handle (\d) homed: zero position seen at \(([-\d.]+), ([-\d.]+)\), arm angles corrected by ([-\d.]+) and ([-\d.]+) rad/;
-// PID tuning: up to 20 rounds of about 10 s, plus the approach. Generous, it is canceled after this.
-const PID_TIMEOUT_MS = 6 * 60_000;
+// Set home: no answer message, only a debug log (physicsMain.cpp setHome); the positions are read a moment after it.
+const SET_HOME_CONFIRM_MS = 2_000;
+const SET_HOME_SETTLE_MS = 300;
+// Go home: up to 3 approach moves (each its duration + 1.5 s, + 0.5 s rest), then the pull into the gap (about 2 s,
+// ends at most 3 s after its reference arrived, protocol.md 0xAF). Generous for the serial link.
+const GO_HOME_GRACE_MS = 15_000;
+// PID tuning: up to 20 trials, plus up to 4 baseline and 3 recovery attempts (pidTuner.hpp), each round about 25 s:
+// about 11 minutes at worst. Canceled after this (a FREE stops it), so it has to be longer than that.
+const PID_TIMEOUT_MS = 13 * 60_000;
 // Contact calibration: up to about 20 s per handle.
-const CONTACT_TIMEOUT_MS = 60_000;
+const CONTACT_TIMEOUT_MS = 4 * 60_000; // 1–2 min (one search per slip candidate), with margin
 // A move ends at the latest 3 s after its duration (protocol.md 0x93); a bit more for the serial link.
 const MOVE_GRACE_MS = 3_000 + 2_000;
 // The contact calibration needs the handle close to where it was sent.
@@ -321,52 +341,87 @@ export class Calibration extends Emitter {
 
   // ---- steps --------------------------------------------------------------
 
-  async _step_home() {
-    const handles = this.handles;
-    const wait = this._waitPerHandle('homingEnded', (r) => ({ index: r.index, value: r.result }), handles, HOMING_TIMEOUT_MS);
-    // the correction only comes as a debug log
-    const corrections = {};
-    const offLog = this.device.on('log', (e) => {
-      const m = e.level === 'device' && HOMED_LOG.exec(e.text);
-      if (m) corrections[+m[1]] = { seen: { x: +m[2], y: +m[3] }, left: +m[4], right: +m[5] };
+  /** Shows a pop-up ({ title, text, steps }) and waits for one of the actions (respond()). Resolves with the action id. */
+  _ask(id, { title, text, steps = [] }, actions) {
+    return new Promise((resolve, reject) => {
+      this._respond = (action) => {
+        if (!actions.some((a) => a.id === action)) return;
+        this._respond = null;
+        this.emit('prompt', null);
+        resolve(action);
+      };
+      this.emit('prompt', { id, title, text, steps, actions });
+      this._canceled?.catch((e) => {
+        this._respond = null;
+        this.emit('prompt', null);
+        reject(e);
+      });
     });
-    this.device.home(this._index);
-    let got;
-    try {
-      got = await wait;
-      // the firmware queues the log and sends it after HOMING_ENDED (ioMain.cpp): wait a moment for it
-      const missing = () => handles.some((i) => got[i] === 'homed' && !corrections[i]);
-      for (let t = 0; t < HOMED_LOG_WAIT_MS && missing(); t += 50) await this._sleep(50);
-    } finally {
-      offLog();
+  }
+
+  /** Answers the question of the running step (see 'prompt'). */
+  respond(action) {
+    this._respond?.(action);
+  }
+
+  async _step_sethome() {
+    const answer = await this._ask('sethome', {
+      title: 'Move both handles home',
+      text: 'The motors are off, move the handles by hand.',
+      steps: [
+        'Push both handle tips back into the gap at the front of the device, until they can\'t move further back.',
+        'Turn both handles so they point straight ahead (rotation zero).',
+        'Hold them there and press Continue. The device saves this as the home position.',
+      ],
+    }, [{ id: 'set', label: 'Continue', primary: true }, { id: 'keep', label: 'Skip, keep the saved home' }]);
+    if (answer === 'keep') return { status: 'skipped', summary: 'Kept the home position saved on the device.' };
+    // frees the handles, sets the encoder zeros to homePosition and saves them; it always sets both handles
+    const result = await this.device.setHomeConfirmed(SET_HOME_CONFIRM_MS);
+    if (result === 'outOfReach') {
+      return { status: 'failed', summary: 'The device can\'t reach the homePosition of its hardware config, nothing was saved. Check homePosition in the config.' };
     }
+    await this._sleep(SET_HOME_SETTLE_MS);
+    // where the device sees the handles now, in its own mm (toDevice undoes the field offset)
+    const raw = [0, 1].map((i) => {
+      const p = this._position(i);
+      return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? this.device.toDevice(p) : null;
+    });
+    const where = raw.map((d, i) => (d ? `${HANDLE_NAMES[i]} at (${d.x.toFixed(1)}, ${d.y.toFixed(1)})` : `${HANDLE_NAMES[i]} at an unknown position`));
+    if (result === 'noAnswer') {
+      return {
+        status: 'warning',
+        summary: `The device didn't confirm the home. Older firmware only resets the handle direction with this message (0xA5), not the position. Now ${where.join(', ')} mm (device).`,
+      };
+    }
+    // the home the device sees the handles at now (GET_HOME_POSITION 0x82); also lines the play field up with it
+    const home = await this.device.requestHomePosition?.();
+    const fieldText = home
+      ? ' The play field is lined up with it.'
+      : ' The device didn\'t report its home position (older firmware), the play field isn\'t shifted.';
+    return {
+      status: 'passed',
+      summary: `Home set and saved, both handles. Now ${where.join(', ')} mm (device), it should match homePosition in the hardware config.${fieldText} You can let go.`,
+    };
+  }
+
+  async _step_gohome() {
+    const handles = this.handles;
+    // per handle: the firmware's SPEED handler doesn't accept 0xFF; the approach move uses this speed
+    for (const index of handles) this.device.setSpeed(index, 1 / this.moveDuration);
+    const timeout = 3 * (this.moveDuration * 1000 + 2_000) + GO_HOME_GRACE_MS;
+    const wait = this._waitPerHandle('transitionEnded', (i, result) => ({ index: i, value: result }), handles, timeout);
+    this.device.goHome(this._index);
+    const got = await wait;
     const answered = handles.filter((i) => i in got);
     if (!answered.length) {
-      return { status: 'skipped', summary: 'No answer from the device: this firmware doesn\'t know the homing command (0xAE).' };
+      return { status: 'skipped', summary: 'No answer from the device: this firmware doesn\'t know go home (0xAF).' };
     }
-    if (answered.every((i) => got[i] === 'unsupported') && answered.length === handles.length) {
-      return { status: 'skipped', summary: 'This firmware can\'t home.' };
-    }
+    if (answered.length < handles.length) this.device.free(this._index); // cancels what still runs
     const results = Object.fromEntries(handles.map((i) => [i, got[i] ?? 'noAnswer']));
-    for (const i of handles) {
-      const c = corrections[i];
-      if (results[i] === 'homed' && c) {
-        this._log('ok', `${HANDLE_NAMES[i]} homed: zero position seen at (${c.seen.x.toFixed(2)}, ${c.seen.y.toFixed(2)}) mm, arm angles corrected by ${c.left.toFixed(4)} and ${c.right.toFixed(4)} rad.`);
-      } else if (results[i] === 'homed') {
-        this._log('ok', `${HANDLE_NAMES[i]} homed.`);
-      } else {
-        this._log(results[i] === 'unsupported' ? 'warn' : 'error', `${HANDLE_NAMES[i]}: homing ${HOMING_TEXT[results[i]] ?? results[i]}.`);
-      }
-    }
-    const text = handles.map((i) => {
-      const c = corrections[i];
-      const name = `${HANDLE_NAMES[i]} ${HOMING_TEXT[results[i]] ?? results[i]}`;
-      return results[i] === 'homed' && c ? `${name} (corrected ${c.left.toFixed(3)} / ${c.right.toFixed(3)} rad)` : name;
-    }).join(', ');
-    const ok = handles.every((i) => results[i] === 'homed');
-    const hint = handles.some((i) => results[i] === 'failed')
-      ? ' The encoders are as before. Is the handle near the gap at the front, and the gap free?' : '';
-    return { status: ok ? 'passed' : 'failed', summary: text + '.' + hint, results };
+    const ok = handles.every((i) => results[i] === 'landed');
+    const text = handles.map((i) => `${HANDLE_NAMES[i]} ${results[i] === 'landed' ? 'home' : GO_HOME_TEXT[results[i]] ?? results[i]}`).join(', ');
+    const hint = ok ? '' : ' Is the way to the gap free? If a handle stops away from home, set the home again.';
+    return { status: ok ? 'passed' : 'failed', summary: `${text}.${hint}`, results };
   }
 
   async _step_moves() {
@@ -425,7 +480,9 @@ export class Calibration extends Emitter {
     // the same center as the PID tuning and utils/scripts/oscillationTest.py: 100 mm in front of the motors
     const center = this.device.fromDevice(0, -100);
     const got = {};
-    // one handle after the other, the other one is free (as in oscillationTest.py)
+    // one move after the other; a handle rests where its move ended (the motors are released), the calibration
+    // releases it at the start of every level anyway
+    const centered = [];
     for (const index of this.handles) {
       const name = HANDLE_NAMES[index];
       // per handle: the firmware's SPEED handler doesn't accept 0xFF (it indexes the pantos with it)
@@ -439,14 +496,19 @@ export class Calibration extends Emitter {
         this.device.free(index);
         continue;
       }
+      centered.push(index);
+    }
+    if (centered.length) {
       await this._sleep(300);
-      const wait = this._waitPerHandle('contactCalibrated', (r) => ({ index: r.index, value: r }), [index], CONTACT_TIMEOUT_MS);
+      // both at the same time with 0xFF (supported since the slip is calibrated as well)
+      const index = centered.length === 2 ? PANTO_BOTH : centered[0];
+      const wait = this._waitPerHandle('contactCalibrated', (r) => ({ index: r.index, value: r }), centered, CONTACT_TIMEOUT_MS);
       this.device.calibrateContact(index);
       const r = await wait;
-      if (!(index in r)) this.device.free(index);
-      else got[index] = r[index];
+      if (centered.some((i) => !(i in r))) this.device.free(index); // cancels what still runs
+      Object.assign(got, r);
     }
-    return summarizeTuning(this.handles, got, (r) => `stiffness ${r.stiffness.toFixed(3)}, damping ${r.damping.toFixed(5)}`, 'calibrated');
+    return summarizeTuning(this.handles, got, (r) => `stiffness ${r.stiffness.toFixed(3)}, damping ${r.damping.toFixed(5)}${r.slip != null ? `, slip ${r.slip.toFixed(2)}` : ''}`, 'calibrated');
   }
 
   async _step_boundary() {
@@ -463,7 +525,7 @@ export class Calibration extends Emitter {
   }
 }
 
-const HOMING_TEXT = { homed: 'homed', failed: 'failed', canceled: 'canceled', unsupported: 'not supported', noAnswer: 'no answer' };
+const GO_HOME_TEXT = { timedOut: 'timed out', offPath: 'stopped away from home', noAnswer: 'no answer', unknown: 'unknown result' };
 const TUNING_TEXT = { calibrated: 'done', failed: 'failed, kept the previous values', canceled: 'canceled', notCentered: 'not in the middle', noAnswer: 'no answer' };
 
 /** Status and summary of the PID or contact step from { [index]: { result, ... } }. */

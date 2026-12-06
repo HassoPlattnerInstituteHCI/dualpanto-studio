@@ -1717,6 +1717,14 @@ function updateDeviceUi() {
     pill.textContent = serial ? (app.device.connected ? 'DualPanto connected' : 'Connecting …') : 'Emulator';
   }
   $('#stage-hint').hidden = serial;
+  const connect = $('#btn-connect');
+  connect.textContent = serial ? 'Disconnect' : 'Connect device';
+  connect.title = serial ? 'Back to the emulator'
+    : SerialDevice.isSupported() ? 'Pick the serial port of the DualPanto (CP210x / SLAB_USBtoUART)'
+      : 'Connecting needs Chrome or Edge on desktop (Web Serial).';
+  connect.disabled = !serial && !SerialDevice.isSupported();
+  // go home needs the real device, the emulator has no gap
+  $('#btn-go-home').hidden = !(serial && app.device.connected);
 }
 
 async function toggleDevice() {
@@ -1738,7 +1746,6 @@ async function toggleDevice() {
   serial.verbose = app.showDeviceLog;
   serial.on('log', (e) => log(e.level, e.text));
   serial.on('status', () => updateDeviceUi());
-  serial.on('pidCalibrated', reportMotorTuning);
   try {
     $('#device-status').dataset.state = 'waiting';
     $('#device-status').textContent = 'Connecting …';
@@ -1789,14 +1796,9 @@ function toggleDeviceMenu(open = $('#device-menu').hidden) {
     !SerialDevice.isSupported() ? hint('Connecting needs Chrome or Edge on desktop (Web Serial).') : null,
     h('div', { class: 'menu-sep', role: 'separator' }),
     item('Self-test', runSelfTest, { title: 'Create and enable a single test wall' }),
-    item('Home handles', homeHandles, { disabled: !serial, title: 'Push both handles into the gap at the front and correct the encoders' }),
-    item('Calibration', openCalibration, { disabled: !serial, title: 'Homing, move test, PID tuning and damping, step by step' }),
-    item('Calibrate handle direction', calibrateDirection, { disabled: !serial }),
-    item('Tune motors', tuneMotors, { disabled: !serial?.canTuneMotors }),
-    item('Calibrate handle position', calibratePosition, { title: 'Needs the separate calibration firmware' }),
+    item('Calibration', openCalibration, { disabled: !serial, title: 'Set home, move test, PID tuning, damping and go home, step by step' }),
     item('Update firmware', () => window.open(FIRMWARE_UPLOADER_URL, '_blank', 'noopener'), { title: 'Opens the DualPanto web uploader' }),
-    !serial ? hint('Calibration needs a connected DualPanto.')
-      : !serial.canTuneMotors ? hint(`Tuning the motors needs firmware with protocol revision 7 (this one: ${serial.revision}).`) : null,
+    !serial ? hint('Calibration needs a connected DualPanto.') : null,
     h('div', { class: 'menu-sep', role: 'separator' }),
     item('Reset on connect', () => {
       app.resetOnConnect = !app.resetOnConnect;
@@ -1813,28 +1815,6 @@ function toggleDeviceMenu(open = $('#device-menu').hidden) {
   menu.querySelector('.menu-item:not(:disabled)')?.focus();
 }
 
-/** Asks before a calibration (text: a string or elements); resolves with true when confirmed. */
-function confirmCalibration(title, text, go, cancel = 'Cancel') {
-  const dlg = $('#dlg-calibrate');
-  $('#calibrate-title').textContent = title;
-  $('#calibrate-text').replaceChildren(...(typeof text === 'string' ? [h('p', {}, text)] : text));
-  $('#calibrate-go').textContent = go;
-  $('#calibrate-cancel').textContent = cancel;
-  return new Promise((resolve) => {
-    const done = (ok) => {
-      $('#calibrate-go').onclick = null;
-      dlg.onclose = null;
-      resolve(ok);
-    };
-    $('#calibrate-go').onclick = () => {
-      done(true);
-      dlg.close();
-    };
-    dlg.onclose = () => done(false);
-    dlg.showModal();
-  });
-}
-
 /** The calibration page: automatic calibration step by step (editor/calibration-page.js). */
 function openCalibration() {
   if (!app.device?.connected) return;
@@ -1842,86 +1822,44 @@ function openCalibration() {
   openCalibrationPage({ device: app.device, log });
 }
 
-async function homeHandles() {
-  const ok = await confirmCalibration('Home handles',
-    'Let go of the handles and keep the workspace free. Both handles push back into the gap at the front of the device, then the encoders are corrected. Takes about 5 s from in front of the gap, up to 40 s from far away.',
-    'Home');
+// the approach move of go home runs at this speed (as the calibration's moves)
+const GO_HOME_MOVE_SECONDS = 1.5;
+// up to 3 approach moves and a push of at most 4 s (protocol.md 0xAF), with margin for the serial link
+const GO_HOME_TIMEOUT_MS = 30_000;
+
+/**
+ * Drives both handles back into the gap of their home (GO_HOME 0xAF), e.g. after a game. A running program is stopped
+ * first: its walls could block the way and its moves would cancel go home. Reports the result in the console.
+ */
+function goHome() {
   const device = app.device;
-  if (!ok || !device?.connected) return;
+  if (device?.kind !== 'serial' || !device.connected) return;
   stopRun();
-  const pending = new Set([0, 1]);
   const names = ['Me', 'It'];
+  const pending = new Set([0, 1]);
+  const text = { timedOut: 'timed out on the way', offPath: 'stopped away from home (blocked, or the home isn\'t set)' };
   const done = () => {
     off();
     clearTimeout(timer);
   };
-  const off = device.on('homingEnded', ({ index, result }) => {
+  const off = device.on('transitionEnded', (index, result) => {
     if (!pending.delete(index)) return;
-    if (result === 'homed') log('ok', `${names[index] ?? index} homed (the correction is in the device log).`);
-    else if (result === 'unsupported') log('warn', 'This firmware can\'t home.');
-    else log('error', `${names[index] ?? index}: homing ${result}${result === 'failed' ? ', the encoders are as before. Is the handle near the gap, and the gap free?' : '.'}`);
+    if (result === 'landed') log('info', `${names[index]} is home.`);
+    else log('warn', `${names[index]}: go home ${text[result] ?? result}.`);
     if (!pending.size) done();
   });
   const timer = setTimeout(() => {
     done();
-    if (pending.size) log('warn', 'No answer to the homing: this firmware doesn\'t know the command (0xAE).');
-  }, 90_000);
-  log('info', 'Homing both handles …');
-  device.home();
-}
-
-async function calibrateDirection() {
-  const ok = await confirmCalibration('Calibrate handle direction',
-    'Turn both handles so they point in their reference direction, then press Calibrate. Only the direction is calibrated, not the position.',
-    'Calibrate');
-  if (!ok || !app.device?.connected) return;
-  stopRun();
-  app.device.calibrateDirection();
+    if (pending.size) log('warn', 'No answer to go home: this firmware doesn\'t know the command (0xAF).');
+  }, GO_HOME_TIMEOUT_MS);
+  // per handle: the firmware's speed message doesn't accept 0xFF
+  for (const index of [0, 1]) device.setSpeed(index, 1 / GO_HOME_MOVE_SECONDS);
+  device.goHome();
   selectTab('console');
-  log('info', 'Handle direction calibrated: the current direction is now the reference.');
-}
-
-async function tuneMotors() {
-  const ok = await confirmCalibration('Tune motors',
-    'The device moves both handles on its own and tunes its motor control, for up to about 4 minutes. Let go of the handles and keep the area clear. Starting a program or moving a handle cancels it. The result is saved on the device.',
-    'Start tuning');
-  if (!ok || !app.device?.connected) return;
-  stopRun();
-  app.device.tuneMotors();
-  selectTab('console');
-  log('info', 'Tuning the motors … let go of the handles (up to about 4 minutes).');
+  log('info', 'Going home … let go of the handles.');
 }
 
 const FIRMWARE_UPLOADER_URL = 'https://hassoplattnerinstitutehci.github.io/dualpanto-web-uploader/';
-const CALIBRATION_FIRMWARE_URL = 'https://github.com/HassoPlattnerInstituteHCI/dualpantoframework/tree/BIS/calibrationFirmware';
-
-/**
- * The position of the linkages can't be calibrated over the normal protocol: it needs the
- * separate calibration firmware, which stores the encoder zeros on the device. This guides
- * through it and links to the firmware.
- */
-async function calibratePosition() {
-  const code = (t) => h('code', {}, t);
-  const open = await confirmCalibration('Calibrate handle position', [
-    h('p', {}, 'The position is calibrated with a separate firmware that has to be uploaded to the DualPanto once. It saves the result on the device; afterwards the normal firmware goes back on.'),
-    h('ol', {},
-      h('li', {}, 'Download the dualpantoframework repository and open the folder ', code('calibrationFirmware'), ' in PlatformIO (VS Code).'),
-      h('li', {}, 'Put both handles in their start position. The calibration takes the position at start-up as zero.'),
-      h('li', {}, 'Upload the calibration firmware and open the serial monitor (115200 baud).'),
-      h('li', {}, 'When it says "saved zero positions": rotate both handles clockwise three times, then back a bit.'),
-      h('li', {}, 'Wait for "Calibration finished!".'),
-      h('li', {}, 'Put the normal firmware back on (Device → Update firmware opens the web uploader) and connect in the studio.')),
-  ], 'Open calibration firmware', 'Close');
-  if (open) window.open(CALIBRATION_FIRMWARE_URL, '_blank', 'noopener');
-}
-
-function reportMotorTuning({ index, result, p, i, d }) {
-  const handle = index === 0 ? 'Me' : 'It';
-  const gains = `P ${p.toFixed(3)}, I ${i.toFixed(3)}, D ${d.toFixed(3)}`;
-  if (result === 'calibrated') log('info', `Motors of ${handle} tuned and saved: ${gains}.`);
-  else if (result === 'failed') log('warn', `Tuning the motors of ${handle} failed; the previous settings are kept (${gains}).`);
-  else log('warn', `Tuning the motors of ${handle} was canceled; the previous settings are kept.`);
-}
 
 // ---------------------------------------------------------------------------
 // run / stop
@@ -2271,7 +2209,9 @@ async function init() {
   $('#btn-run').addEventListener('click', () => run());
   $('#btn-stop').addEventListener('click', stopRun);
   $('#btn-restart').addEventListener('click', () => run());
+  $('#btn-go-home').addEventListener('click', () => goHome());
   $('#voice-status').addEventListener('click', toggleVoice);
+  $('#btn-connect').addEventListener('click', toggleDevice);
   $('#device-status').addEventListener('click', () => toggleDeviceMenu());
   document.addEventListener('pointerdown', (e) => {
     if (!$('#device-menu').hidden && !e.target.closest('.device-menu')) toggleDeviceMenu(false);
@@ -2287,7 +2227,6 @@ async function init() {
       items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
     }
   });
-  $('#calibrate-cancel').addEventListener('click', () => $('#dlg-calibrate').close());
   for (const b of document.querySelectorAll('#code-target button')) b.addEventListener('click', () => selectCode(b.dataset.code));
   $('#btn-add-level').addEventListener('click', addLevel);
   $('#btn-add-level-empty').addEventListener('click', addLevel);

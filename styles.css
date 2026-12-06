@@ -158,9 +158,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .menu-hint { padding: 0 10px 6px 32px; font-size: 11.5px; color: var(--fg-muted); white-space: normal; max-width: 240px; }
 .device-menu { position: relative; }
 .dialog-narrow { width: min(440px, calc(100vw - 32px)); }
-.calibrate-text { margin: 10px 0 4px; line-height: 1.5; }
-.calibrate-text p { margin: 0 0 8px; }
-.calibrate-text ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .menu-item .check-mark { width: 14px; color: var(--accent); }
 .menu-item .menu-meta { margin-left: auto; padding-left: 16px; font-size: 11.5px; color: var(--fg-muted); }
 .menu-sep { height: 1px; margin: 4px 2px; background: var(--border); }
@@ -574,6 +571,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .cal-readout-me { color: var(--c-me); }
 .cal-readout-it { color: var(--c-it); }
 .cal-readout .muted { font: 10.5px var(--font-ui); }
+.cal-field-info {
+  position: absolute; right: 12px; top: 10px; display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 8px;
+  font-size: 12px; color: var(--fg-muted); background: color-mix(in srgb, var(--panel) 85%, transparent);
+}
 
 /* right: steps (done, now, next) and the log */
 .cal-side { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--border); }
@@ -607,6 +608,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .cal-step[data-phase='current'] .cal-step-text { font-size: 13px; color: var(--fg); }
 .cal-summary { margin: 6px 0 0; font-size: 13px; line-height: 1.45; }
 .cal-step[data-status='failed'] .cal-summary { color: var(--danger); }
+.cal-modal-backdrop { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.45); }
+.cal-modal { width: min(480px, 100%); padding: 22px 24px 18px; border-radius: 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); }
+.cal-modal h2 { margin: 0 0 6px; font-size: 19px; }
+.cal-modal-text { margin: 0 0 10px; color: var(--fg-muted); }
+.cal-modal-steps { margin: 0 0 18px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.45; }
+.cal-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .cal-step[data-phase='current'] .cal-step-head .btn { display: none; }
 .cal-manual { margin-top: 8px; }
 .cal-manual summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--fg-muted); }
