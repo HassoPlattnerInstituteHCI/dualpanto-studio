@@ -1,0 +1,410 @@
+{
+  "version": 1,
+  "id": "tpl_golf",
+  "name": "Mini golf",
+  "description": "Four holes of mini golf. It rests on the hole, Me aims, the footswitch starts the power meter and putts; walls, sand, water and a gate. Playable without sight.",
+  "script": "// Mini golf for the DualPanto – playable without sight.\n//\n// It rests on the hole, so one hand always knows where the hole is.\n// Me aims: the ball will roll from where it lies towards the Me handle. The aim tone gets higher\n// the closer you point at the hole, and is panned left or right to where you point; a chime\n// means you point straight at it. Walls you can feel with Me are the walls the ball bounces off.\n// Footswitch (any key): 1st press locks the aim and starts the power meter, a tone that rises\n// and falls (clicks at 25, 50 and 75 %). 2nd press putts with the power you hear.\n// While the ball rolls, It rides along with it; then It goes back to the hole.\n// Voice: \"help\", \"score\", \"where\" (ball and hole), \"hint\" (power for a straight putt), \"again\", \"next\".\n//\n// Every hole is a level: walls, a Ball object named \"Ball\" on the tee, a round zone \"Hole\".\n// Optional zones whose name starts with \"Sand\" (slows the ball) or \"Water\" (one stroke penalty,\n// the ball goes back). The level script sets state.par. Walls are for Me only, so It can always\n// travel to the hole; the ball physics below uses every enabled wall of the level.\n\nconst R = 2;                 // ball radius in mm\nconst FRICTION = 60;         // how quickly the ball slows down, mm/s²\nconst SAND_FRICTION = 260;\nconst MIN_SPEED = 15;        // speed at 0 % power, mm/s\nconst MAX_SPEED = 200;       // speed at 100 % power, mm/s\nconst METER_PERIOD = 2.4;    // seconds for the power meter to go up and down once\nconst BOUNCE = 0.75;         // energy kept when the ball hits a wall\nconst CUP_SPEED = 90;        // faster than this, the ball jumps over the hole\nconst MAX_STROKES = 10;\n\n// ---- sound: short tones placed left/right (pan -1 … 1) -------------------------------------\nlet audio = null;\nconst ac = () => (audio ??= new AudioContext());\npanto.onStop(() => { audio?.close(); audio = null; });\nfunction tone(freq, ms = 80, { pan = 0, volume = 0.2, type = \"sine\", to } = {}) {\n  const c = ac(), t = c.currentTime, osc = c.createOscillator(), gain = c.createGain(), panner = c.createStereoPanner();\n  osc.type = type;\n  osc.frequency.setValueAtTime(freq, t);\n  if (to) osc.frequency.exponentialRampToValueAtTime(to, t + ms / 1000);\n  gain.gain.setValueAtTime(0.0001, t);\n  gain.gain.exponentialRampToValueAtTime(volume, t + 0.005);\n  gain.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);\n  panner.pan.value = Math.max(-1, Math.min(1, pan));\n  osc.connect(gain).connect(panner).connect(c.destination);\n  osc.start(t);\n  osc.stop(t + ms / 1000 + 0.02);\n}\n// A tone that keeps sounding; set() glides it to a new pitch, mute() silences it.\nfunction hum(type = \"sine\") {\n  const c = ac(), osc = c.createOscillator(), gain = c.createGain(), panner = c.createStereoPanner();\n  osc.type = type;\n  gain.gain.value = 0;\n  osc.connect(gain).connect(panner).connect(c.destination);\n  osc.start();\n  return {\n    set(freq, { pan = 0, volume = 0.1 } = {}) {\n      const t = c.currentTime;\n      osc.frequency.setTargetAtTime(freq, t, 0.02);\n      panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.02);\n      gain.gain.setTargetAtTime(volume, t, 0.03);\n    },\n    mute() { gain.gain.setTargetAtTime(0, c.currentTime, 0.03); },\n  };\n}\nconst panOf = (x) => (x - 180) / 40;\nconst chord = (notes, gap = 90, opts = {}) => notes.forEach((f, i) => after(i * gap, () => tone(f, 160, opts)));\n// a short noise burst: sand and water\nfunction noise(ms, { volume = 0.15, pan = 0, low = false } = {}) {\n  const c = ac(), n = Math.floor((c.sampleRate * ms) / 1000), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);\n  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);\n  const src = c.createBufferSource(), gain = c.createGain(), panner = c.createStereoPanner(), filter = c.createBiquadFilter();\n  src.buffer = buf;\n  filter.type = low ? \"lowpass\" : \"bandpass\";\n  filter.frequency.value = low ? 600 : 3000;\n  gain.gain.value = volume;\n  panner.pan.value = Math.max(-1, Math.min(1, pan));\n  src.connect(filter).connect(gain).connect(panner).connect(c.destination);\n  src.start();\n}\n\n// \"at 2 o'clock\" as seen from a to b (12 o'clock = away from you, towards the top)\nfunction clock(a, b) {\n  const h = Math.round((Math.atan2(b.x - a.x, -(b.y - a.y)) / (2 * Math.PI)) * 12);\n  return `${((h + 11) % 12) + 1} o'clock`;\n}\nconst cm = (mm) => { const n = Math.max(1, Math.round(mm / 10)); return `${n} centimetre${n > 1 ? \"s\" : \"\"}`; };\nconst resultName = (diff) => ({ \"-3\": \"an albatross\", \"-2\": \"an eagle\", \"-1\": \"a birdie\", \"0\": \"par\", \"1\": \"a bogey\", \"2\": \"a double bogey\" })[diff] ?? (diff < 0 ? \"fantastic\" : `${diff} over par`);\n\n// ---- footswitch: every key except modifiers counts as a press; holding it does not repeat ---\nconst MODIFIERS = [\"Shift\", \"Control\", \"Alt\", \"Meta\", \"CapsLock\", \"Tab\"];\nlet game = null; // the current hole, built in panto.onLevel\nonKey(\"*\", (key, e) => {\n  if (e?.repeat || MODIFIERS.includes(key)) return;\n  game?.foot();\n});\n\n// ---- voice -------------------------------------------------------------------------------------\nconst HELP = \"It rests on the hole. Me aims: the ball rolls towards Me. The tone rises as you point at the hole, and chimes when you point straight at it. Press the footswitch once to start the power meter, and again to putt. Say where, hint, score, again or next.\";\nvoice.command(\"(help|instructions)\", () => speak(HELP, { interrupt: true }));\nvoice.command(\"(score|card|scorecard)\", () => scorecard());\nvoice.command(\"(where|position|distance)\", () => game?.where());\nvoice.command(\"(hint|tip|power)\", () => game?.hint());\nvoice.command(\"(again|restart|reset)\", () => panto.loadLevel(panto.level.name));\nvoice.command(\"(next|skip)\", () => panto.nextLevel());\n\nstate.card ??= {};\nfunction scorecard() {\n  const holes = Object.entries(state.card);\n  if (!holes.length) return speak(\"No hole finished yet.\", { interrupt: true });\n  const strokes = holes.reduce((s, [, h]) => s + h.strokes, 0), par = holes.reduce((s, [, h]) => s + h.par, 0);\n  const diff = strokes - par;\n  speak(`${holes.map(([name, h]) => `${name}: ${h.strokes}`).join(\". \")}. Total ${strokes} strokes, ${diff === 0 ? \"level par\" : diff > 0 ? `${diff} over par` : `${-diff} under par`}.`, { interrupt: true });\n}\n\nspeak(\"Mini golf. \" + HELP);\n\npanto.onLevel((level) => { game = hole(level); });\n\n// ---- one hole -------------------------------------------------------------------------------\nfunction hole(level) {\n  const ballEntity = level.entity(\"Ball\");\n  const cup = level.zone(\"Hole\");\n  const cupR = cup.r ?? 3;\n  const sand = level.zones().filter((z) => /^sand/i.test(z.name));\n  const water = level.zones().filter((z) => /^water/i.test(z.name));\n  const par = state.par ?? 3;\n  const ball = { x: ballEntity.x, y: ballEntity.y, vx: 0, vy: 0 };\n  let lastRest = { x: ball.x, y: ball.y };\n\n  let mode = \"wait\";       // wait → aim → power → roll → (wait → aim …) or done\n  let note = \"\";            // said before the next stroke, e.g. after a water penalty\n  let strokes = 0, aim = null, onLine = false, meterTime = 0, power = 0, inSand = false, rolled = 0, showBall = false;\n  const aimTone = hum(\"sine\");\n  const meterTone = hum(\"triangle\");\n\n  // It shows the hole while you aim, and the ball while it rolls\n  it.switchTo(() => (mode === \"roll\" || showBall ? ball : cup.center), { speed: 2 });\n\n  const walls = () => level.objects.filter((o) => o.type === \"wall\" && o.enabled && !o.removed);\n  function blocked(a, b) {\n    // does a wall cross the straight line from a to b?\n    const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);\n    for (const w of walls()) {\n      const p = w.points;\n      for (let i = 0; i < p.length - (w.closed ? 0 : 1); i++) {\n        const c = p[i], d = p[(i + 1) % p.length];\n        if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;\n      }\n    }\n    return false;\n  }\n\n  function updateAim() {\n    const dx = me.x - ball.x, dy = me.y - ball.y, d = Math.hypot(dx, dy);\n    aim = d < 4 ? null : { x: dx / d, y: dy / d };\n    if (!aim) { aimTone.mute(); onLine = false; return; }\n    const hx = cup.center.x - ball.x, hy = cup.center.y - ball.y, hd = Math.hypot(hx, hy) || 1;\n    const error = Math.acos(Math.max(-1, Math.min(1, (aim.x * hx + aim.y * hy) / hd)));\n    const closeness = 1 - Math.min(error, 1.2) / 1.2;\n    aimTone.set(220 + 600 * closeness * closeness, { pan: aim.x, volume: 0.06 });\n    const now = Math.atan2(cupR, hd) > error; // the line passes through the cup\n    if (now && !onLine) chord([784, 1047], 70, { volume: 0.15, pan: aim.x });\n    onLine = now;\n  }\n\n  async function startTurn() {\n    mode = \"wait\";\n    aimTone.mute();\n    await me.moveTo(ball, { speed: 2 }); // guide the hand to the ball, then let go\n    if (game !== api) return;\n    mode = \"aim\";\n    chord([523, 659], 80, { pan: panOf(ball.x), volume: 0.12 });\n  }\n\n  function putt() {\n    const speed = MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power;\n    ball.vx = aim.x * speed;\n    ball.vy = aim.y * speed;\n    lastRest = { x: ball.x, y: ball.y };\n    mode = \"roll\";\n    strokes++;\n    meterTone.mute();\n    aimTone.mute();\n    tone(1200, 50, { type: \"triangle\", volume: 0.2, pan: panOf(ball.x) });\n  }\n\n  function holed() {\n    mode = \"done\";\n    ball.vx = ball.vy = 0;\n    ballEntity.hide();\n    tone(900, 120, { pan: panOf(cup.center.x) });\n    after(150, () => tone(600, 300, { to: 300, pan: panOf(cup.center.x) }));\n    after(450, () => chord([523, 659, 784, 1047], 110, { volume: 0.18 }));\n    finish(`In the hole with ${strokes} stroke${strokes === 1 ? \"\" : \"s\"}${strokes === 1 ? \", a hole in one\" : \"\"}. Par ${par}: that is ${resultName(strokes - par)}.`);\n  }\n\n  function finish(text) {\n    mode = \"done\";\n    state.card[level.name] = { strokes, par };\n    const next = panto.levels[panto.levels.indexOf(level.name) + 1];\n    const total = Object.values(state.card).reduce((s, h) => s + h.strokes, 0);\n    speak(`${text} ${next ? \"Press the footswitch for the next hole.\" : `That was the last hole. ${total} strokes in total. Press the footswitch to play again from the first hole.`}`, { interrupt: true });\n  }\n\n  // returns true while the ball still moves\n  function physics(dt) {\n    const steps = Math.max(1, Math.ceil((Math.hypot(ball.vx, ball.vy) * dt) / 0.7));\n    const h = dt / steps;\n    for (let s = 0; s < steps; s++) {\n      const speed = Math.hypot(ball.vx, ball.vy);\n      if (!speed) return false;\n      const sandy = sand.some((z) => z.contains(ball));\n      if (sandy !== inSand) { inSand = sandy; if (sandy) { noise(250, { pan: panOf(ball.x) }); speak(\"Sand\", { interrupt: true }); } }\n      const slower = Math.max(0, speed - (sandy ? SAND_FRICTION : FRICTION) * h) / speed;\n      ball.vx *= slower;\n      ball.vy *= slower;\n      // a soft pull into the cup when the ball comes close and slowly\n      const cx = cup.center.x - ball.x, cy = cup.center.y - ball.y, cd = Math.hypot(cx, cy);\n      if (cd < cupR + 3 && cd > 0 && speed < CUP_SPEED) { ball.vx += (cx / cd) * 60 * h; ball.vy += (cy / cd) * 60 * h; }\n      ball.x += ball.vx * h;\n      ball.y += ball.vy * h;\n      rolled += speed * h; // a quiet tick every 5 mm lets you hear the ball roll\n      if (rolled > 5) { rolled = 0; tone(sandy ? 400 : 1400, 12, { volume: 0.03, pan: panOf(ball.x) }); }\n      if (cd < cupR) {\n        if (speed < CUP_SPEED) { ball.x = cup.center.x; ball.y = cup.center.y; holed(); return false; }\n        if (!ball.lipped) { ball.lipped = true; tone(2500, 40, { type: \"square\", volume: 0.1 }); }\n      } else ball.lipped = false;\n      if (water.some((z) => z.contains(ball))) {\n        noise(500, { low: true, volume: 0.3, pan: panOf(ball.x) });\n        strokes++;\n        Object.assign(ball, lastRest, { vx: 0, vy: 0 });\n        note = \"Splash, into the water! One penalty stroke, the ball goes back to where it was. \";\n        return false;\n      }\n      for (const w of walls()) {\n        const p = w.points;\n        for (let i = 0; i < p.length - (w.closed ? 0 : 1); i++) {\n          const a = p[i], c = p[(i + 1) % p.length];\n          const ex = c.x - a.x, ey = c.y - a.y, len2 = ex * ex + ey * ey || 1;\n          const t = Math.max(0, Math.min(1, ((ball.x - a.x) * ex + (ball.y - a.y) * ey) / len2));\n          const nx0 = ball.x - (a.x + ex * t), ny0 = ball.y - (a.y + ey * t), d = Math.hypot(nx0, ny0);\n          if (d >= R || d === 0) continue;\n          const nx = nx0 / d, ny = ny0 / d, vn = ball.vx * nx + ball.vy * ny;\n          ball.x += nx * (R - d);\n          ball.y += ny * (R - d);\n          if (vn >= 0) continue;\n          ball.vx -= (1 + BOUNCE) * vn * nx;\n          ball.vy -= (1 + BOUNCE) * vn * ny;\n          if (-vn > 6) tone(160, 70, { type: \"triangle\", volume: Math.min(0.3, -vn / 350), pan: panOf(ball.x) });\n        }\n      }\n    }\n    ballEntity.position = { x: ball.x, y: ball.y };\n    return Math.hypot(ball.vx, ball.vy) > 0.5;\n  }\n\n  function stopped() {\n    ball.vx = ball.vy = 0;\n    ballEntity.position = { x: ball.x, y: ball.y };\n    if (mode === \"done\") return;\n    if (strokes >= MAX_STROKES) return finish(`${note}That was stroke ${MAX_STROKES}, the ball is picked up.`);\n    const d = Math.hypot(cup.center.x - ball.x, cup.center.y - ball.y);\n    const wall = blocked(ball, cup.center) ? \" A wall is in the way.\" : \"\";\n    speak(`${note}Stroke ${strokes + 1}. The hole is at ${clock(ball, cup.center)}, ${cm(d)} away.${wall}`, { interrupt: true });\n    note = \"\";\n    startTurn();\n  }\n\n  const api = {\n    foot() {\n      if (mode === \"aim\") {\n        if (!aim) return speak(\"Move Me away from the ball to aim.\", { interrupt: true });\n        mode = \"power\";\n        meterTime = 0;\n        power = 0;\n        aimTone.mute();\n      } else if (mode === \"power\") putt();\n      else if (mode === \"done\") {\n        const next = panto.levels[panto.levels.indexOf(level.name) + 1];\n        if (!next) state.card = {};\n        panto.loadLevel(next ?? panto.levels[0]);\n      }\n    },\n    async where() {\n      if (mode !== \"aim\") return;\n      speak(`The hole is at ${clock(ball, cup.center)} from the ball, ${cm(Math.hypot(cup.center.x - ball.x, cup.center.y - ball.y))} away. It shows you the ball now.`, { interrupt: true });\n      showBall = true;\n      await wait(2500);\n      showBall = false;\n    },\n    hint() {\n      const d = Math.max(0, Math.hypot(cup.center.x - ball.x, cup.center.y - ball.y) - 1);\n      const p = (Math.sqrt(2 * (inSand ? SAND_FRICTION : FRICTION) * d) * 1.05 - MIN_SPEED) / (MAX_SPEED - MIN_SPEED);\n      const pct = Math.round(Math.max(0, Math.min(1, p)) * 20) * 5;\n      speak(`For a straight putt to the hole, about ${pct} percent power.${blocked(ball, cup.center) ? \" But a wall is in the way, so play around it or off a wall.\" : \"\"}`, { interrupt: true });\n    },\n  };\n\n  panto.onFrame((dt) => {\n    if (mode === \"aim\") updateAim();\n    else if (mode === \"power\") {\n      meterTime += dt;\n      if (meterTime > METER_PERIOD * 3) {\n        mode = \"aim\";\n        meterTone.mute();\n        speak(\"Putt cancelled.\", { interrupt: true });\n        return;\n      }\n      const phase = (meterTime % METER_PERIOD) / METER_PERIOD;\n      const p = phase < 0.5 ? phase * 2 : 2 - phase * 2;\n      if (Math.floor(p * 4) !== Math.floor(power * 4)) tone(1500, 15, { type: \"square\", volume: 0.06 });\n      power = p;\n      meterTone.set(200 + 800 * p, { volume: 0.1 });\n    } else if (mode === \"roll\") {\n      if (!physics(dt)) { if (mode === \"roll\") mode = \"wait\"; stopped(); }\n    }\n  });\n\n  const d = Math.hypot(cup.center.x - ball.x, cup.center.y - ball.y);\n  speak(`${level.name}, par ${par}. The hole is at ${clock(ball, cup.center)}, ${cm(d)} away.${blocked(ball, cup.center) ? \" A wall is in the way.\" : \"\"}`);\n  after(300, startTurn);\n  return api;\n}\n",
+  "levels": [
+    {
+      "id": "golf_1",
+      "name": "Hole 1",
+      "intro": "",
+      "script": "// Hole 1: a straight lane.\nstate.par = 2;\n",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 132
+        },
+        "it": {
+          "x": 180,
+          "y": 78
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "g1_course",
+          "type": "wall",
+          "name": "Course",
+          "points": [
+            {
+              "x": 160,
+              "y": 66
+            },
+            {
+              "x": 200,
+              "y": 66
+            },
+            {
+              "x": 200,
+              "y": 142
+            },
+            {
+              "x": 160,
+              "y": 142
+            }
+          ],
+          "closed": true,
+          "handles": "me"
+        },
+        {
+          "id": "g1_ball",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball",
+          "shape": "circle",
+          "x": 180,
+          "y": 132,
+          "r": 2,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false
+        },
+        {
+          "id": "g1_hole",
+          "type": "zone",
+          "name": "Hole",
+          "shape": "circle",
+          "x": 180,
+          "y": 78,
+          "r": 3,
+          "speak": "Hole",
+          "handle": "me"
+        }
+      ]
+    },
+    {
+      "id": "golf_2",
+      "name": "Hole 2",
+      "intro": "",
+      "script": "// Hole 2: a dogleg to the right. The direct line is blocked – play off the wall.\nstate.par = 3;\n",
+      "spawn": {
+        "me": {
+          "x": 163,
+          "y": 131
+        },
+        "it": {
+          "x": 203,
+          "y": 83
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "g2_course",
+          "type": "wall",
+          "name": "Course",
+          "points": [
+            {
+              "x": 145,
+              "y": 66
+            },
+            {
+              "x": 216,
+              "y": 66
+            },
+            {
+              "x": 216,
+              "y": 101
+            },
+            {
+              "x": 181,
+              "y": 101
+            },
+            {
+              "x": 181,
+              "y": 142
+            },
+            {
+              "x": 145,
+              "y": 142
+            }
+          ],
+          "closed": true,
+          "handles": "me"
+        },
+        {
+          "id": "g2_ball",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball",
+          "shape": "circle",
+          "x": 163,
+          "y": 131,
+          "r": 2,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false
+        },
+        {
+          "id": "g2_hole",
+          "type": "zone",
+          "name": "Hole",
+          "shape": "circle",
+          "x": 203,
+          "y": 83,
+          "r": 3,
+          "speak": "Hole",
+          "handle": "me"
+        }
+      ]
+    },
+    {
+      "id": "golf_3",
+      "name": "Hole 3",
+      "intro": "",
+      "script": "// Hole 3: a bar in the middle, water on the left, sand on the right.\nstate.par = 3;\n",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 132
+        },
+        "it": {
+          "x": 180,
+          "y": 76
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "g3_course",
+          "type": "wall",
+          "name": "Course",
+          "points": [
+            {
+              "x": 143,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 142
+            },
+            {
+              "x": 143,
+              "y": 142
+            }
+          ],
+          "closed": true,
+          "handles": "me"
+        },
+        {
+          "id": "g3_bar",
+          "type": "wall",
+          "name": "Bar",
+          "points": [
+            {
+              "x": 168,
+              "y": 98
+            },
+            {
+              "x": 192,
+              "y": 98
+            },
+            {
+              "x": 192,
+              "y": 104
+            },
+            {
+              "x": 168,
+              "y": 104
+            }
+          ],
+          "closed": true,
+          "handles": "me"
+        },
+        {
+          "id": "g3_water",
+          "type": "zone",
+          "name": "Water",
+          "shape": "rect",
+          "x": 143,
+          "y": 92,
+          "w": 20,
+          "h": 18,
+          "speak": "Water",
+          "handle": "me"
+        },
+        {
+          "id": "g3_sand",
+          "type": "zone",
+          "name": "Sand",
+          "shape": "rect",
+          "x": 196,
+          "y": 66,
+          "w": 21,
+          "h": 24,
+          "speak": "Sand",
+          "handle": "me"
+        },
+        {
+          "id": "g3_ball",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball",
+          "shape": "circle",
+          "x": 180,
+          "y": 132,
+          "r": 2,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false
+        },
+        {
+          "id": "g3_hole",
+          "type": "zone",
+          "name": "Hole",
+          "shape": "circle",
+          "x": 180,
+          "y": 76,
+          "r": 3,
+          "speak": "Hole",
+          "handle": "me"
+        }
+      ]
+    },
+    {
+      "id": "golf_4",
+      "name": "Hole 4",
+      "intro": "",
+      "script": "// Hole 4: a gate opens and closes in the middle of a wall.\n// Listen to the rhythm: a high blip means open, a low one closed. Putt so the ball arrives while it is open.\nstate.par = 2;\nconst gate = level.object(\"Gate\");\nevery(1500, () => {\n  if (gate.enabled) { gate.disable(); sound.beep(880, 60, { volume: 0.08 }); }\n  else { gate.enable(); sound.beep(220, 60, { volume: 0.08 }); }\n});\n",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 132
+        },
+        "it": {
+          "x": 180,
+          "y": 76
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "g4_course",
+          "type": "wall",
+          "name": "Course",
+          "points": [
+            {
+              "x": 150,
+              "y": 66
+            },
+            {
+              "x": 210,
+              "y": 66
+            },
+            {
+              "x": 210,
+              "y": 142
+            },
+            {
+              "x": 150,
+              "y": 142
+            }
+          ],
+          "closed": true,
+          "handles": "me"
+        },
+        {
+          "id": "g4_left",
+          "type": "wall",
+          "name": "Left wall",
+          "points": [
+            {
+              "x": 150,
+              "y": 104
+            },
+            {
+              "x": 172,
+              "y": 104
+            }
+          ],
+          "closed": false,
+          "handles": "me"
+        },
+        {
+          "id": "g4_right",
+          "type": "wall",
+          "name": "Right wall",
+          "points": [
+            {
+              "x": 188,
+              "y": 104
+            },
+            {
+              "x": 210,
+              "y": 104
+            }
+          ],
+          "closed": false,
+          "handles": "me"
+        },
+        {
+          "id": "g4_gate",
+          "type": "wall",
+          "name": "Gate",
+          "points": [
+            {
+              "x": 172,
+              "y": 104
+            },
+            {
+              "x": 188,
+              "y": 104
+            }
+          ],
+          "closed": false,
+          "handles": "me"
+        },
+        {
+          "id": "g4_ball",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball",
+          "shape": "circle",
+          "x": 180,
+          "y": 132,
+          "r": 2,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false
+        },
+        {
+          "id": "g4_hole",
+          "type": "zone",
+          "name": "Hole",
+          "shape": "circle",
+          "x": 180,
+          "y": 76,
+          "r": 3,
+          "speak": "Hole",
+          "handle": "me"
+        }
+      ]
+    }
+  ],
+  "startLevel": null,
+  "assets": [],
+  "settings": {
+    "lang": "en-US",
+    "device": "ember",
+    "boundary": false
+  },
+  "folderSlugs": {
+    "golf_1": "hole-1",
+    "golf_2": "hole-2",
+    "golf_3": "hole-3",
+    "golf_4": "hole-4"
+  }
+}

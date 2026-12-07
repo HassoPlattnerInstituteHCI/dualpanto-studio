@@ -1,0 +1,559 @@
+{
+  "version": 1,
+  "id": "tpl_billiards",
+  "name": "Billiards",
+  "description": "Pocket all balls. Me aims, It shows the ball you aim at and rides along with the cue ball; footswitch: power meter and shot; tones and speech guide you. Playable without sight.",
+  "script": "// Billiards for the DualPanto – playable without sight.\n//\n// Me aims: the cue ball will roll from where it lies towards the Me handle.\n// It shows what you aim at: it moves to the first ball in the line of the shot,\n// and while the balls roll, It rides along with the cue ball.\n// Footswitch (any key): 1st press locks the aim and starts the power meter, a tone that rises\n// and falls (clicks at 25, 50 and 75 %). 2nd press shoots with the power you hear.\n// Voice: \"help\", \"score\", \"balls\" (It visits every ball), \"again\" (restart the table), \"next\".\n//\n// Every table is a level: the cushions are walls, the pockets are round zones whose name starts\n// with \"Pocket\", the balls are Ball objects: \"Cue ball\" plus any number of others.\n// The physics below is our own (friction, cushions, ball against ball), not the built-in Ball.\n\nconst R = 2.5;               // ball radius in mm\nconst FRICTION = 70;         // how quickly the balls slow down, mm/s²\nconst MIN_SPEED = 25;        // speed at 0 % power, mm/s\nconst MAX_SPEED = 230;       // speed at 100 % power, mm/s\nconst METER_PERIOD = 2.4;    // seconds for the power meter to go up and down once\nconst CUSHION_BOUNCE = 0.8;  // energy kept when a ball hits a cushion\nconst BALL_BOUNCE = 0.95;    // energy kept when two balls hit\n\n// ---- sound: short tones placed left/right (pan -1 … 1) -------------------------------------\nlet audio = null;\nconst ac = () => (audio ??= new AudioContext());\npanto.onStop(() => { audio?.close(); audio = null; });\nfunction tone(freq, ms = 80, { pan = 0, volume = 0.2, type = \"sine\", to } = {}) {\n  const c = ac(), t = c.currentTime, osc = c.createOscillator(), gain = c.createGain(), panner = c.createStereoPanner();\n  osc.type = type;\n  osc.frequency.setValueAtTime(freq, t);\n  if (to) osc.frequency.exponentialRampToValueAtTime(to, t + ms / 1000);\n  gain.gain.setValueAtTime(0.0001, t);\n  gain.gain.exponentialRampToValueAtTime(volume, t + 0.005);\n  gain.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);\n  panner.pan.value = Math.max(-1, Math.min(1, pan));\n  osc.connect(gain).connect(panner).connect(c.destination);\n  osc.start(t);\n  osc.stop(t + ms / 1000 + 0.02);\n}\n// A tone that keeps sounding; set() glides it to a new pitch, mute() silences it.\nfunction hum(type = \"sine\") {\n  const c = ac(), osc = c.createOscillator(), gain = c.createGain(), panner = c.createStereoPanner();\n  osc.type = type;\n  gain.gain.value = 0;\n  osc.connect(gain).connect(panner).connect(c.destination);\n  osc.start();\n  return {\n    set(freq, { pan = 0, volume = 0.1 } = {}) {\n      const t = c.currentTime;\n      osc.frequency.setTargetAtTime(freq, t, 0.02);\n      panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.02);\n      gain.gain.setTargetAtTime(volume, t, 0.03);\n    },\n    mute() { gain.gain.setTargetAtTime(0, c.currentTime, 0.03); },\n  };\n}\nconst panOf = (x) => (x - 180) / 40;\nconst chord = (notes, gap = 90, opts = {}) => notes.forEach((f, i) => after(i * gap, () => tone(f, 160, opts)));\n\n// \"at 2 o'clock\" as seen from a to b (12 o'clock = away from you, towards the top)\nfunction clock(a, b) {\n  const h = Math.round((Math.atan2(b.x - a.x, -(b.y - a.y)) / (2 * Math.PI)) * 12);\n  return `${((h + 11) % 12) + 1} o'clock`;\n}\nconst cm = (mm) => `${Math.max(1, Math.round(mm / 10))} centimetre${Math.round(mm / 10) > 1 ? \"s\" : \"\"}`;\n\n// ---- footswitch: every key except modifiers counts as a press; holding it does not repeat ---\nconst MODIFIERS = [\"Shift\", \"Control\", \"Alt\", \"Meta\", \"CapsLock\", \"Tab\"];\nlet game = null; // the current table, built in panto.onLevel\nonKey(\"*\", (key, e) => {\n  if (e?.repeat || MODIFIERS.includes(key)) return;\n  game?.foot();\n});\n\n// ---- voice -------------------------------------------------------------------------------------\nconst HELP = \"Me aims: the cue ball rolls towards Me. It touches the ball you aim at. A rising tone means the ball would go towards a pocket; a chime means it is on line. Press the footswitch once to start the power meter, and again to shoot. Say balls, score, again or next.\";\nvoice.command(\"(help|instructions)\", () => speak(HELP, { interrupt: true }));\nvoice.command(\"(score|shots|status)\", () => game?.status());\nvoice.command(\"(balls|explore|where)\", () => game?.explore());\nvoice.command(\"(again|restart|reset)\", () => panto.loadLevel(panto.level.name));\nvoice.command(\"(next|skip)\", () => panto.nextLevel());\n\nstate.tables ??= {};\nspeak(\"Billiards. Pocket every ball. \" + HELP);\n\npanto.onLevel((level) => { game = table(level); });\n\n// ---- one table ------------------------------------------------------------------------------\nfunction table(level) {\n  const cueEntity = level.entity(\"Cue ball\");\n  const balls = level.entities(\"ball\").map((e) => ({\n    e, name: e.name, cue: e === cueEntity, x: e.x, y: e.y, vx: 0, vy: 0, in: false, home: { x: e.x, y: e.y },\n  }));\n  const cue = balls.find((b) => b.cue);\n  const targets = balls.filter((b) => !b.cue);\n  const pockets = level.zones()\n    .filter((z) => /^pocket/i.test(z.name))\n    .map((z) => ({ name: z.name.replace(/^pocket\\s*/i, \"\") + \" pocket\", x: z.center.x, y: z.center.y, r: z.r ?? 4 }));\n  const segments = [];\n  for (const wall of level.objects.filter((o) => o.type === \"wall\")) {\n    const p = wall.points;\n    for (let i = 0; i < p.length - (wall.closed ? 0 : 1); i++) segments.push([p[i], p[(i + 1) % p.length]]);\n  }\n\n  let mode = \"wait\";       // wait → aim → power → roll → (wait → aim …) or done\n  let shots = 0, aim = null, aimed = null, onLine = false, meterTime = 0, power = 0, exploring = null;\n  let potted = [], scratched = false, rolled = 0;\n  const aimTone = hum(\"sine\");\n  const meterTone = hum(\"triangle\");\n\n  // It shows what matters right now\n  it.switchTo(() => exploring ?? (mode === \"aim\" || mode === \"power\" ? aimed?.ball ?? cue : cue), { speed: 2 });\n\n  // The first ball the cue ball would hit along dir, where it would go, and the pocket on that line.\n  function lookAlong(dir) {\n    let best = null;\n    for (const b of targets) {\n      if (b.in) continue;\n      const rx = b.x - cue.x, ry = b.y - cue.y, t = rx * dir.x + ry * dir.y;\n      const off2 = rx * rx + ry * ry - t * t;\n      if (t <= 0 || off2 > 4 * R * R) continue;\n      const hit = t - Math.sqrt(4 * R * R - off2);\n      if (!best || hit < best.hit) best = { ball: b, hit };\n    }\n    if (!best) return null;\n    const ghost = { x: cue.x + dir.x * best.hit, y: cue.y + dir.y * best.hit };\n    const gx = best.ball.x - ghost.x, gy = best.ball.y - ghost.y, gl = Math.hypot(gx, gy) || 1;\n    const out = { x: gx / gl, y: gy / gl };\n    // the pocket closest to the line the hit ball will take\n    for (const p of pockets) {\n      const px = p.x - best.ball.x, py = p.y - best.ball.y, t = px * out.x + py * out.y;\n      if (t <= 0) continue;\n      const error = Math.atan2(Math.abs(px * out.y - py * out.x), t);\n      if (!best.pocket || error < best.error) Object.assign(best, { pocket: p, error, miss: Math.abs(px * out.y - py * out.x) });\n    }\n    best.onLine = !!best.pocket && best.miss < best.pocket.r - 1;\n    return best;\n  }\n\n  function updateAim() {\n    const dx = me.x - cue.x, dy = me.y - cue.y, d = Math.hypot(dx, dy);\n    aim = d < 4 ? null : { x: dx / d, y: dy / d };\n    const look = aim ? lookAlong(aim) : null;\n    if (look?.ball !== aimed?.ball) {\n      if (look) {\n        tone(500 + 60 * targets.indexOf(look.ball), 70, { pan: panOf(look.ball.x) });\n        speak(look.ball.name, { interrupt: true });\n      } else if (aim) tone(180, 50, { volume: 0.08, pan: panOf(me.x) });\n    }\n    if (look?.onLine && !onLine) {\n      chord([784, 1047], 70, { pan: panOf(look.pocket.x), volume: 0.15 });\n      speak(look.pocket.name, { interrupt: true });\n    }\n    onLine = !!look?.onLine;\n    aimed = look;\n    // the closer the hit ball's path gets to a pocket, the higher the tone\n    if (look?.pocket) {\n      const closeness = 1 - Math.min(look.error, 0.5) / 0.5;\n      aimTone.set(260 + 520 * closeness * closeness, { pan: panOf(look.ball.x), volume: onLine ? 0.07 : 0.05 });\n    } else aimTone.mute();\n  }\n\n  async function startTurn() {\n    mode = \"wait\";\n    aimTone.mute();\n    await me.moveTo(cue, { speed: 2 }); // guide the hand to the cue ball, then let go\n    if (game !== api) return;\n    mode = \"aim\";\n    aimed = null;\n    chord([523, 659], 80, { pan: panOf(cue.x), volume: 0.12 });\n  }\n\n  function shoot() {\n    const speed = MIN_SPEED + (MAX_SPEED - MIN_SPEED) * power;\n    cue.vx = aim.x * speed;\n    cue.vy = aim.y * speed;\n    mode = \"roll\";\n    shots++;\n    potted = [];\n    scratched = false;\n    meterTone.mute();\n    aimTone.mute();\n    tone(1800, 40, { type: \"square\", volume: 0.12, pan: panOf(cue.x) });\n  }\n\n  function pot(b, p) {\n    b.in = true;\n    b.vx = b.vy = 0;\n    b.e.hide();\n    tone(700, 380, { to: 140, pan: panOf(p.x), volume: 0.25 });\n    if (b.cue) scratched = true;\n    else potted.push(`${b.name}, ${p.name}`);\n  }\n\n  function physics(dt) {\n    const steps = Math.max(1, Math.ceil((Math.max(...balls.map((b) => Math.hypot(b.vx, b.vy))) * dt) / 0.7));\n    const h = dt / steps;\n    for (let s = 0; s < steps; s++) {\n      for (const b of balls) {\n        if (b.in) continue;\n        const speed = Math.hypot(b.vx, b.vy);\n        if (!speed) continue;\n        const slower = Math.max(0, speed - FRICTION * h) / speed;\n        b.vx *= slower;\n        b.vy *= slower;\n        b.x += b.vx * h;\n        b.y += b.vy * h;\n        if (b.cue) {\n          rolled += speed * h; // a quiet tick every 5 mm lets you hear the cue ball roll\n          if (rolled > 5) { rolled = 0; tone(1400, 12, { volume: 0.03, pan: panOf(b.x) }); }\n        }\n        const pocket = pockets.find((p) => Math.hypot(b.x - p.x, b.y - p.y) < p.r);\n        if (pocket) { pot(b, pocket); continue; }\n        for (const [a, c] of segments) {\n          const ex = c.x - a.x, ey = c.y - a.y, len2 = ex * ex + ey * ey || 1;\n          const t = Math.max(0, Math.min(1, ((b.x - a.x) * ex + (b.y - a.y) * ey) / len2));\n          const nx0 = b.x - (a.x + ex * t), ny0 = b.y - (a.y + ey * t), d = Math.hypot(nx0, ny0);\n          if (d >= R || d === 0) continue;\n          const nx = nx0 / d, ny = ny0 / d, vn = b.vx * nx + b.vy * ny;\n          b.x += nx * (R - d);\n          b.y += ny * (R - d);\n          if (vn >= 0) continue;\n          b.vx -= (1 + CUSHION_BOUNCE) * vn * nx;\n          b.vy -= (1 + CUSHION_BOUNCE) * vn * ny;\n          if (-vn > 8) tone(150, 70, { type: \"triangle\", volume: Math.min(0.3, -vn / 400), pan: panOf(b.x) });\n        }\n      }\n      for (let i = 0; i < balls.length; i++) {\n        for (let j = i + 1; j < balls.length; j++) {\n          const a = balls[i], b = balls[j];\n          if (a.in || b.in) continue;\n          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);\n          if (d >= 2 * R || d === 0) continue;\n          const nx = dx / d, ny = dy / d, push = (2 * R - d) / 2;\n          a.x -= nx * push; a.y -= ny * push;\n          b.x += nx * push; b.y += ny * push;\n          const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;\n          if (closing <= 0) continue;\n          const j2 = ((1 + BALL_BOUNCE) / 2) * closing;\n          a.vx -= j2 * nx; a.vy -= j2 * ny;\n          b.vx += j2 * nx; b.vy += j2 * ny;\n          tone(2200, 30, { type: \"square\", volume: Math.min(0.25, closing / 300), pan: panOf((a.x + b.x) / 2) });\n        }\n      }\n    }\n    for (const b of balls) if (!b.in) b.e.position = { x: b.x, y: b.y };\n    return balls.some((b) => !b.in && Math.hypot(b.vx, b.vy) > 0.5);\n  }\n\n  function shotOver() {\n    for (const b of balls) b.vx = b.vy = 0;\n    const left = targets.filter((b) => !b.in).length;\n    const said = [...potted];\n    if (scratched) {\n      // the cue ball comes back to its spot, or as close as possible next to it\n      let spot = { ...cue.home };\n      for (let k = 0; targets.some((b) => !b.in && Math.hypot(b.x - spot.x, b.y - spot.y) < 2 * R + 0.5) && k < 40; k++) spot.x = cue.home.x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 3;\n      Object.assign(cue, spot, { in: false });\n      cue.e.position = spot;\n      cue.e.show();\n      shots++;\n      said.push(\"Foul: the cue ball fell in. It is back on its spot, and you get one extra shot on your count\");\n    }\n    if (!left) {\n      mode = \"done\";\n      const best = state.tables[level.name];\n      state.tables[level.name] = Math.min(best ?? Infinity, shots);\n      chord([523, 659, 784, 1047], 110, { volume: 0.18 });\n      const next = panto.levels[panto.levels.indexOf(level.name) + 1];\n      said.push(`Table cleared with ${shots} shot${shots === 1 ? \"\" : \"s\"}${best ? `, your best was ${best}` : \"\"}`);\n      said.push(next ? \"Press the footswitch for the next table\" : \"That was the last table. Press the footswitch to play it again\");\n      speak(said.join(\". \") + \".\", { interrupt: true });\n      return;\n    }\n    if (!said.length) said.push(\"Nothing in\");\n    said.push(`${left} left`);\n    speak(said.join(\". \") + \".\", { interrupt: true });\n    startTurn();\n  }\n\n  async function explore() {\n    if (mode !== \"aim\") return speak(\"Wait until the balls have stopped.\", { interrupt: true });\n    mode = \"explore\";\n    aimTone.mute();\n    await speak(`The cue ball is at ${clock({ x: 180, y: 104 }, cue)} from the middle of the table.`, { interrupt: true });\n    for (const b of targets.filter((b) => !b.in)) {\n      exploring = b;\n      tone(500 + 60 * targets.indexOf(b), 70, { pan: panOf(b.x) });\n      await speak(`${b.name}: ${clock(cue, b)} from the cue ball, ${cm(Math.hypot(b.x - cue.x, b.y - cue.y))} away.`);\n      await wait(400);\n    }\n    exploring = null;\n    if (game === api && mode === \"explore\") mode = \"aim\";\n  }\n\n  panto.onFrame((dt) => {\n    if (mode === \"aim\") updateAim();\n    else if (mode === \"power\") {\n      meterTime += dt;\n      if (meterTime > METER_PERIOD * 3) {\n        mode = \"aim\";\n        meterTone.mute();\n        speak(\"Shot cancelled.\", { interrupt: true });\n        return;\n      }\n      const phase = (meterTime % METER_PERIOD) / METER_PERIOD;\n      const p = phase < 0.5 ? phase * 2 : 2 - phase * 2;\n      if (Math.floor(p * 4) !== Math.floor(power * 4)) tone(1500, 15, { type: \"square\", volume: 0.06 });\n      power = p;\n      meterTone.set(200 + 800 * p, { volume: 0.1 });\n    } else if (mode === \"roll\") {\n      if (!physics(dt)) { mode = \"wait\"; shotOver(); }\n    }\n  });\n\n  const api = {\n    foot() {\n      if (mode === \"aim\") {\n        if (!aim) return speak(\"Move Me away from the cue ball to aim.\", { interrupt: true });\n        mode = \"power\";\n        meterTime = 0;\n        power = 0;\n        aimTone.mute();\n      } else if (mode === \"power\") shoot();\n      else if (mode === \"done\") {\n        const next = panto.levels[panto.levels.indexOf(level.name) + 1];\n        panto.loadLevel(next ?? level.name);\n      }\n    },\n    status() {\n      const left = targets.filter((b) => !b.in).length;\n      speak(`${shots} shot${shots === 1 ? \"\" : \"s\"}, ${left} ball${left === 1 ? \"\" : \"s\"} left.`, { interrupt: true });\n    },\n    explore,\n  };\n  after(300, startTurn);\n  return api;\n}\n",
+  "levels": [
+    {
+      "id": "billiards_practice",
+      "name": "Practice",
+      "intro": "",
+      "script": "// Table 1: one ball, straight in.\nspeak(\"Table 1, practice. Ball 1 lies on a straight line between the cue ball and the top left pocket. Move Me towards Ball 1 until you hear the chime.\");\n",
+      "spawn": {
+        "me": {
+          "x": 183,
+          "y": 106
+        },
+        "it": {
+          "x": 163,
+          "y": 86
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "bp_cushion",
+          "type": "wall",
+          "name": "Cushion",
+          "points": [
+            {
+              "x": 143,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 140
+            },
+            {
+              "x": 143,
+              "y": 140
+            }
+          ],
+          "closed": true,
+          "handles": "both"
+        },
+        {
+          "id": "bp_p0",
+          "type": "zone",
+          "name": "Pocket top left",
+          "shape": "circle",
+          "x": 143,
+          "y": 66,
+          "r": 4,
+          "speak": "Top left pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bp_p1",
+          "type": "zone",
+          "name": "Pocket top right",
+          "shape": "circle",
+          "x": 217,
+          "y": 66,
+          "r": 4,
+          "speak": "Top right pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bp_p2",
+          "type": "zone",
+          "name": "Pocket left side",
+          "shape": "circle",
+          "x": 143,
+          "y": 103.0,
+          "r": 3.5,
+          "speak": "Left side pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bp_p3",
+          "type": "zone",
+          "name": "Pocket right side",
+          "shape": "circle",
+          "x": 217,
+          "y": 103.0,
+          "r": 3.5,
+          "speak": "Right side pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bp_p4",
+          "type": "zone",
+          "name": "Pocket bottom left",
+          "shape": "circle",
+          "x": 143,
+          "y": 140,
+          "r": 4,
+          "speak": "Bottom left pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bp_p5",
+          "type": "zone",
+          "name": "Pocket bottom right",
+          "shape": "circle",
+          "x": 217,
+          "y": 140,
+          "r": 4,
+          "speak": "Bottom right pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bp_cue",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Cue ball",
+          "shape": "circle",
+          "x": 183,
+          "y": 106,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#6c757d"
+        },
+        {
+          "id": "bp_b1",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 1",
+          "shape": "circle",
+          "x": 163,
+          "y": 86,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#e9c46a"
+        }
+      ]
+    },
+    {
+      "id": "billiards_three",
+      "name": "Three balls",
+      "intro": "",
+      "script": "// Table 2: three balls spread over the table.\nspeak(\"Table 2. Three balls. Say balls, and It shows you where they are.\");\n",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 128
+        },
+        "it": {
+          "x": 180,
+          "y": 100
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "b3_cushion",
+          "type": "wall",
+          "name": "Cushion",
+          "points": [
+            {
+              "x": 143,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 140
+            },
+            {
+              "x": 143,
+              "y": 140
+            }
+          ],
+          "closed": true,
+          "handles": "both"
+        },
+        {
+          "id": "b3_p0",
+          "type": "zone",
+          "name": "Pocket top left",
+          "shape": "circle",
+          "x": 143,
+          "y": 66,
+          "r": 4,
+          "speak": "Top left pocket",
+          "handle": "me"
+        },
+        {
+          "id": "b3_p1",
+          "type": "zone",
+          "name": "Pocket top right",
+          "shape": "circle",
+          "x": 217,
+          "y": 66,
+          "r": 4,
+          "speak": "Top right pocket",
+          "handle": "me"
+        },
+        {
+          "id": "b3_p2",
+          "type": "zone",
+          "name": "Pocket left side",
+          "shape": "circle",
+          "x": 143,
+          "y": 103.0,
+          "r": 3.5,
+          "speak": "Left side pocket",
+          "handle": "me"
+        },
+        {
+          "id": "b3_p3",
+          "type": "zone",
+          "name": "Pocket right side",
+          "shape": "circle",
+          "x": 217,
+          "y": 103.0,
+          "r": 3.5,
+          "speak": "Right side pocket",
+          "handle": "me"
+        },
+        {
+          "id": "b3_p4",
+          "type": "zone",
+          "name": "Pocket bottom left",
+          "shape": "circle",
+          "x": 143,
+          "y": 140,
+          "r": 4,
+          "speak": "Bottom left pocket",
+          "handle": "me"
+        },
+        {
+          "id": "b3_p5",
+          "type": "zone",
+          "name": "Pocket bottom right",
+          "shape": "circle",
+          "x": 217,
+          "y": 140,
+          "r": 4,
+          "speak": "Bottom right pocket",
+          "handle": "me"
+        },
+        {
+          "id": "b3_cue",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Cue ball",
+          "shape": "circle",
+          "x": 180,
+          "y": 128,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#6c757d"
+        },
+        {
+          "id": "b3_b1",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 1",
+          "shape": "circle",
+          "x": 160,
+          "y": 84,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#e9c46a"
+        },
+        {
+          "id": "b3_b2",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 2",
+          "shape": "circle",
+          "x": 200,
+          "y": 84,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#277da1"
+        },
+        {
+          "id": "b3_b3",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 3",
+          "shape": "circle",
+          "x": 180,
+          "y": 100,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#e63946"
+        }
+      ]
+    },
+    {
+      "id": "billiards_triangle",
+      "name": "Triangle",
+      "intro": "",
+      "script": "// Table 3: six balls in a triangle. The first shot breaks it up.\nspeak(\"Table 3. Six balls in a triangle, the tip points at you. Break it up with a strong first shot.\");\n",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 128
+        },
+        "it": {
+          "x": 180,
+          "y": 92
+        }
+      },
+      "view": "square",
+      "objects": [
+        {
+          "id": "bt_cushion",
+          "type": "wall",
+          "name": "Cushion",
+          "points": [
+            {
+              "x": 143,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 66
+            },
+            {
+              "x": 217,
+              "y": 140
+            },
+            {
+              "x": 143,
+              "y": 140
+            }
+          ],
+          "closed": true,
+          "handles": "both"
+        },
+        {
+          "id": "bt_p0",
+          "type": "zone",
+          "name": "Pocket top left",
+          "shape": "circle",
+          "x": 143,
+          "y": 66,
+          "r": 4,
+          "speak": "Top left pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bt_p1",
+          "type": "zone",
+          "name": "Pocket top right",
+          "shape": "circle",
+          "x": 217,
+          "y": 66,
+          "r": 4,
+          "speak": "Top right pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bt_p2",
+          "type": "zone",
+          "name": "Pocket left side",
+          "shape": "circle",
+          "x": 143,
+          "y": 103.0,
+          "r": 3.5,
+          "speak": "Left side pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bt_p3",
+          "type": "zone",
+          "name": "Pocket right side",
+          "shape": "circle",
+          "x": 217,
+          "y": 103.0,
+          "r": 3.5,
+          "speak": "Right side pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bt_p4",
+          "type": "zone",
+          "name": "Pocket bottom left",
+          "shape": "circle",
+          "x": 143,
+          "y": 140,
+          "r": 4,
+          "speak": "Bottom left pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bt_p5",
+          "type": "zone",
+          "name": "Pocket bottom right",
+          "shape": "circle",
+          "x": 217,
+          "y": 140,
+          "r": 4,
+          "speak": "Bottom right pocket",
+          "handle": "me"
+        },
+        {
+          "id": "bt_cue",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Cue ball",
+          "shape": "circle",
+          "x": 180,
+          "y": 128,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#6c757d"
+        },
+        {
+          "id": "bt_b1",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 1",
+          "shape": "circle",
+          "x": 180,
+          "y": 92,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#e9c46a"
+        },
+        {
+          "id": "bt_b2",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 2",
+          "shape": "circle",
+          "x": 177.4,
+          "y": 87.5,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#277da1"
+        },
+        {
+          "id": "bt_b3",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 3",
+          "shape": "circle",
+          "x": 182.6,
+          "y": 87.5,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#e63946"
+        },
+        {
+          "id": "bt_b4",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 4",
+          "shape": "circle",
+          "x": 174.8,
+          "y": 83,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#7b2cbf"
+        },
+        {
+          "id": "bt_b5",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 5",
+          "shape": "circle",
+          "x": 180,
+          "y": 83,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#f3722c"
+        },
+        {
+          "id": "bt_b6",
+          "type": "entity",
+          "kind": "ball",
+          "name": "Ball 6",
+          "shape": "circle",
+          "x": 185.2,
+          "y": 83,
+          "r": 2.5,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me",
+          "moving": false,
+          "color": "#2a9d8f"
+        }
+      ]
+    }
+  ],
+  "startLevel": null,
+  "assets": [],
+  "settings": {
+    "lang": "en-US",
+    "device": "ember",
+    "boundary": false
+  },
+  "folderSlugs": {
+    "billiards_practice": "practice",
+    "billiards_three": "three-balls",
+    "billiards_triangle": "triangle"
+  }
+}

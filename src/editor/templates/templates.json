@@ -1,6 +1,9 @@
 [
+  "billiards.dualpanto.json",
+  "blockblast.dualpanto.json",
   "collect.dualpanto.json",
   "empty.dualpanto.json",
+  "golf.dualpanto.json",
   "hello.dualpanto.json",
   "lines.dualpanto.json",
   "maze.dualpanto.json",
