@@ -2,7 +2,7 @@
   "version": 1,
   "name": "Pac-Man",
   "description": "Pac-Man for the DualPanto, built up in levels: corridor, turns, pellets, junctions.",
-  "script": "// Pac-Man for the DualPanto, built up in small steps: every level adds one new thing.\n// You are Pac-Man: the Me handle. The corridors are a haptic graph: the hand slides in a\n// groove, turns at the junctions and settles into dips at the corners and crossings.\n// It needs firmware with protocol revision 7.\n\n// R = start the current level again\nonKey(\"r\", () => panto.loadLevel(panto.level.name));\n",
+  "script": "// Pac-Man for the DualPanto, built up in small steps: every level adds one new thing.\n// You are Pac-Man: the Me handle. The corridors are a haptic graph: the hand slides in a\n// groove, turns at the junctions and settles into dips at the corners and crossings.\n// It needs firmware with protocol revision 7.\n\n// R = start the current level again\nonKey(\"r\", () => panto.loadLevel(panto.level.name));\n\n// Launcher preview: Pac-Man runs the corridors by himself. Me follows a point that walks node\n// to node along the \"Path\" graph (in the Junctions maze on a route past every pellet), so zones\n// and pellets react just as they do to a hand.\nif (preview) panto.onLevel((level) => {\n  const nodes = level.object(\"Path\").nodes;\n  const route = (level.name === \"Junctions\" ? [0, 3, 6, 7, 8, 5, 4, 1, 2] : nodes.map((n, i) => i)).map((i) => nodes[i]);\n  const pac = { x: route[0].x, y: route[0].y, get position() { return { x: this.x, y: this.y }; } };\n  let next = 1;\n  me.follow(pac);\n  panto.onFrame((dt) => {\n    const to = route[next];\n    if (!to) return;\n    const dx = to.x - pac.x, dy = to.y - pac.y, d = Math.hypot(dx, dy), step = 40 * dt; // 40 mm/s\n    if (d <= step) { pac.x = to.x; pac.y = to.y; next++; }\n    else { pac.x += (dx / d) * step; pac.y += (dy / d) * step; }\n  });\n});\n",
   "levels": [
     {
       "id": "l1",
@@ -287,7 +287,7 @@
       "name": "Junctions",
       "view": "square",
       "intro": "Level 4. Junctions. Eat all pellets.",
-      "script": "// Level 4: junctions. Three corridors cross three others; each junction says which ways are open.\nconst pellets = level.items();\nlet eaten = 0;\n\nfor (const pellet of pellets) {\n  pellet.onCollect(async () => {\n    eaten++;\n    const left = pellets.length - eaten;\n    if (left > 1) speak(left + \" left.\", { interrupt: true });\n    else if (left === 1) speak(\"One left.\", { interrupt: true });\n    else {\n      await sound.success();\n      speak(\"Maze finished!\", { interrupt: true });\n    }\n  });\n}\n",
+      "script": "// Level 4: junctions. Three corridors cross three others; each junction says which ways are open.\nconst pellets = level.items();\nlet eaten = 0;\n\nfor (const pellet of pellets) {\n  pellet.onCollect(async () => {\n    eaten++;\n    const left = pellets.length - eaten;\n    if (left > 1) speak(left + \" left.\", { interrupt: true });\n    else if (left === 1) speak(\"One left.\", { interrupt: true });\n    else {\n      await sound.success();\n      speak(\"Maze finished!\", { interrupt: true });\n      if (preview) after(1500, () => panto.stop()); // launcher preview: start over\n    }\n  });\n}\n",
       "spawn": {
         "me": {
           "x": 147,

@@ -8,7 +8,7 @@
       "id": "o4",
       "name": "Hallway",
       "intro": "Level 1. Find the exit at the bottom right.",
-      "script": "level.zone(\"Exit\").onEnter(async () => {\n  await sound.success();\n  panto.loadLevel(\"Rail\");   // or panto.nextLevel()\n});\n",
+      "script": "level.zone(\"Exit\").onEnter(async () => {\n  await sound.success();\n  panto.loadLevel(\"Rail\");   // or panto.nextLevel()\n});\n\n// Launcher preview: Me walks around both walls to the exit.\n// (Me follows a point that walks the route; zones only react once Me is not \"moved by the program\".)\nif (preview) {\n  const route = [{ x: 125, y: 140 }, { x: 180, y: 140 }, { x: 182, y: 70 }, { x: 245, y: 70 }, { x: 272, y: 145 }];\n  const walker = { ...me.position };\n  me.follow(walker);\n  panto.onFrame((dt) => {\n    if (!route.length) return;\n    const dx = route[0].x - walker.x, dy = route[0].y - walker.y, d = Math.hypot(dx, dy);\n    if (d < 0.5) return route.shift();\n    const step = Math.min(d, 45 * dt) / d;\n    walker.x += dx * step;\n    walker.y += dy * step;\n  });\n}\n",
       "spawn": {
         "me": {
           "x": 110,
@@ -64,7 +64,7 @@
       "id": "o8",
       "name": "Rail",
       "intro": "Level 2. Follow the rail to the goal.",
-      "script": "level.zone(\"Goal\").onEnter(() => {\n  const seconds = Math.round((Date.now() - state.start) / 1000);\n  speak(`Done! You took ${seconds} seconds.`);\n});\n",
+      "script": "level.zone(\"Goal\").onEnter(() => {\n  const seconds = Math.round((Date.now() - state.start) / 1000);\n  speak(`Done! You took ${seconds} seconds.`);\n  if (preview) after(1500, () => panto.stop()); // the launcher preview starts over\n});\n\n// Launcher preview: Me follows the rail to the goal.\n// (Me follows a point that walks the route; zones only react once Me is not \"moved by the program\".)\nif (preview) {\n  const route = [{ x: 190, y: 75 }, { x: 190, y: 140 }, { x: 268, y: 140 }];\n  const walker = { ...me.position };\n  me.follow(walker);\n  panto.onFrame((dt) => {\n    if (!route.length) return;\n    const dx = route[0].x - walker.x, dy = route[0].y - walker.y, d = Math.hypot(dx, dy);\n    if (d < 0.5) return route.shift();\n    const step = Math.min(d, 45 * dt) / d;\n    walker.x += dx * step;\n    walker.y += dy * step;\n  });\n}\n",
       "spawn": {
         "me": {
           "x": 110,

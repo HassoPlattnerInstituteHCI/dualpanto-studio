@@ -8,7 +8,7 @@
       "id": "o11",
       "name": "Field",
       "intro": "",
-      "script": "// Game logic for the level \"Field\".\n\n// randomPoint(margin) returns a point that both Me AND It can reach\nasync function hide() {\n  await it.moveTo(randomPoint(15), { speed: 150 });\n}\n\nawait hide();\n\nevery(400, () => {\n  if (it.isMoving) return;\n  const d = me.distanceTo(it);\n  sound.beep(1000 - Math.min(800, d * 4), 60);\n  if (d < 15) {\n    state.score++;\n    speak(`Caught! ${state.score} points.`, { interrupt: true });\n    hide();\n  }\n});\n",
+      "script": "// Game logic for the level \"Field\".\n\n// randomPoint(margin) returns a point that both Me AND It can reach\nasync function hide() {\n  await it.moveTo(randomPoint(15), { speed: 150 });\n}\n\nawait hide();\n\nevery(400, () => {\n  if (it.isMoving) return;\n  const d = me.distanceTo(it);\n  sound.beep(1000 - Math.min(800, d * 4), 60);\n  if (d < 15) {\n    state.score++;\n    speak(`Caught! ${state.score} points.`, { interrupt: true });\n    hide();\n  }\n});\n\n// Launcher preview: Me runs after It at walking pace (the check above then catches it).\nif (preview) {\n  const runner = { ...me.position };\n  me.follow(runner);\n  panto.onFrame((dt) => {\n    const dx = it.x - runner.x, dy = it.y - runner.y, d = Math.hypot(dx, dy);\n    if (it.isMoving || d < 1) return;\n    const step = Math.min(d, 45 * dt) / d;\n    runner.x += dx * step;\n    runner.y += dy * step;\n  });\n}\n",
       "spawn": {
         "me": {
           "x": 230,
