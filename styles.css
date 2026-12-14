@@ -626,6 +626,18 @@ html[data-view='designer'] .launcher-only { display: none; }
 }
 .debug-btn:hover { border-color: var(--accent); }
 .debug-btn:active { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+/* a command with placeholders: "level [ 2 ] ▶" */
+.debug-slots { display: flex; align-items: center; gap: 4px; margin: 0; cursor: text; }
+.debug-slots input {
+  flex: 1; min-width: 0; padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--panel); color: inherit; font: inherit;
+}
+.debug-slots input.debug-number { flex: none; width: 3.5em; }
+.debug-slots button {
+  padding: 1px 7px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--panel); color: inherit; font: inherit; cursor: pointer;
+}
+.debug-slots button:hover { border-color: var(--accent); }
 .run-console { flex: none; max-height: 34vh; display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--border); }
 .run-console summary { padding: 7px 14px; cursor: pointer; font-size: 12.5px; font-weight: 600; user-select: none; }
 .run-console[open] .console { overflow: auto; max-height: calc(34vh - 34px); padding-top: 0; }

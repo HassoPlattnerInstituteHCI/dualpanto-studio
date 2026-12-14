@@ -73,10 +73,12 @@ async function handle({ id, type, examples = [], texts = [], intents = [], margi
         }
       }
     }
+    // an intent can come as two entries (quick words and examples): the runner-up must be
+    // a different intent, or it would block its own match
     if (!best || score > best.score) {
-      if (best) second = best.score;
+      if (best && best.id !== intent.id) second = best.score;
       best = { id: intent.id, score, example: matchedExample, text: matchedText, threshold: intent.threshold ?? 0.48 };
-    } else if (score > second) {
+    } else if (score > second && intent.id !== best.id) {
       second = score;
     }
   }

@@ -364,7 +364,7 @@ declare const voice: {
   /** Several at once: voice.commands({ "start": fn, "stop": fn }) */
   commands(map: Record<string, (args: Record<string, any>, text: string) => void>, options?: { persistent?: boolean }): () => void;
   /** Maps example phrases to an action with a small on-device semantic model; downloads ~24 MB on first use. */
-  intent(name: string, options: { examples: string[]; onMatch: (match: { name: string; text: string; example: string; confidence: number; recognitionConfidence: number | null; final: boolean }) => void; threshold?: number; interim?: boolean }, registration?: { persistent?: boolean }): () => void;
+  intent(name: string, options: { examples: string[]; quick?: string[]; onMatch: (match: { name: string; text: string; example: string; confidence: number; recognitionConfidence: number | null; final: boolean }) => void; threshold?: number; interim?: boolean }, registration?: { persistent?: boolean }): () => void;
   /** Waits until the on-device intent model is ready. Call during an intro before time-critical play. */
   prepareIntents(): Promise<boolean>;
   /** Every recognised sentence, without patterns. */
@@ -609,11 +609,16 @@ voice.intent("move_left", {
   examples: ["left", "move left", "go left"],
   onMatch: ({ confidence, final }) => player.move(-1),
 });
+voice.intent("red", {
+  quick: ["red", "read"],                    // the bare word reacts while still speaking
+  examples: ["paint red", "make it red"],    // sentences wait for the end
+  onMatch: () => color = "red",
+});
 
 voice.onText((text) => log("heard: " + text));       // every sentence
 voice.onPartial((text) => …);                        // already while speaking
 voice.lastText     voice.isListening     voice.state`)}
-  <p>For <code>voice.intent</code>, <code>confidence</code> is cosine similarity (0–1), not a calibrated probability; browser recognition confidence is reported separately when available. Interim matches may act before the sentence is complete. At most one intent fires per utterance, even if it matched on an interim result; set <code>interim: false</code> to wait for the final transcript. The compact model is English-oriented. This changes transcript interpretation; microphone recognition may still use Chrome's server unless on-device speech recognition is enabled.</p>
+  <p>For <code>voice.intent</code>, <code>confidence</code> is cosine similarity (0–1), not a calibrated probability; browser recognition confidence is reported separately when available. Interim matches may act before the sentence is complete. At most one intent fires per utterance, even if it matched on an interim result; set <code>interim: false</code> to wait for the final transcript. <code>quick</code> lists short words that may fire on interim results (with a strict threshold of 0.9), while the <code>examples</code> of that intent wait for the final transcript – one intent, fast for a bare word and still open for whole sentences. The compact model is English-oriented. This changes transcript interpretation; microphone recognition may still use Chrome's server unless on-device speech recognition is enabled.</p>
   <p><b>Asking questions</b> – better than <code>ui.prompt</code> when nobody sees the keyboard. The question is spoken, then the program listens; with no answer you get <code>null</code>.</p>
   ${code(`const text  = await voice.ask("What is the task called?");
 const score = await voice.ask("How many points?", { expect: "number" });
@@ -626,7 +631,7 @@ const any   = await ui.askVoice("Name?");   // voice, otherwise keyboard`)}
     <li><b>In Chrome, recognition runs on a server</b>, so the audio goes over the network and nothing works offline. <code>voice.localAvailable()</code> tells you whether this browser can recognise on the device; <code>voice.installLocal()</code> downloads the language pack, after which <code>voice.start({ local: true })</code> keeps everything on the computer. On start, the console says what applies here.</li>
   </ul>
   <p>Helpers outside of patterns: <code>parseNumber("twenty-five")</code>, <code>matchText(text, ["yes", "no"])</code>, <code>normalizeText(text)</code>. The old, simple form <code>listen(["start", "stop"], fn)</code> keeps working.</p>
-  <p><b>Testing without speaking</b> – while the program runs with blind mode off (key B), the column on the right has a button for every <code>voice.command</code>, <code>voice.intent</code> and <code>listen</code> option. A button acts as if you had said it, even without a microphone. For commands with placeholders like <code>{target}</code> it asks for the value; an intent button always fires its own intent. Your own test shortcuts go there too:</p>
+  <p><b>Testing without speaking</b> – while the program runs with blind mode off (key B), the column on the right has a button for every <code>voice.command</code>, <code>voice.intent</code> and <code>listen</code> option. A button acts as if you had said it, even without a microphone. Commands with placeholders like <code>{n:number}</code> get a field for the value (type it, then press Enter or the button); an intent button always fires its own intent. Your own test shortcuts go there too:</p>
   ${code(`debug.button("Skip level", () => panto.loadLevel("Level 2"));
 debug.button("Win", () => speak("You won!"), { persistent: true });   // stays across levels`)}
 </section>

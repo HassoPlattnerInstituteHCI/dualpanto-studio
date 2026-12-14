@@ -32,7 +32,7 @@ import {
 } from './panto/piper.js';
 import { API_DTS, API_HTML } from './editor/api-docs.js';
 import { FREESOUND_API_TOKEN } from './editor/freesound-config.js';
-import { ask, askText } from './editor/dialogs.js';
+import { ask } from './editor/dialogs.js';
 import { renderLauncher, setLauncherLocked, drawLauncherPreviews } from './editor/launcher.js';
 import { loadCatalog } from './launcher/catalog.js';
 
@@ -1637,24 +1637,33 @@ function queueDebugPanel() {
 }
 
 /**
- * Text that matches a voice.command pattern: the first of "(a|b)", and placeholders like
- * {target} asked for in a dialog. null if cancelled.
+ * A voice.command with placeholders as one button-like row: "level [ 2 ] ▶". Each placeholder
+ * gets a field; Enter or ▶ says the sentence with the typed values (the first of "(a|b)").
+ * Number fields start at 1; in a "level …" command at the current level's number.
  */
-async function textForPattern(pattern) {
-  let text = '';
-  for (const part of String(pattern).split(/(\{[^}]*\}|\([^)]*\))/).filter(Boolean)) {
-    if (part.startsWith('{') && part.endsWith('}')) {
-      const [name, type = 'text'] = part.slice(1, -1).split(':').map((x) => x.trim());
-      const value = await askText(`"${pattern}"\nValue for ${name}${type === 'text' ? '' : ` (${type})`}:`, { ok: 'Say it' });
-      if (value == null) return null;
-      text += value;
-    } else if (part.startsWith('(') && part.endsWith(')')) {
-      text += part.slice(1, -1).split('|')[0];
-    } else {
-      text += part;
-    }
-  }
-  return text;
+function slotButton(pattern, say, levelNumber) {
+  const start = /^\s*level\b/i.test(pattern) ? levelNumber : 1;
+  const parts = String(pattern).split(/(\{[^}]*\}|\([^)]*\))/).filter(Boolean).map((part) => {
+    if (part.startsWith('(') && part.endsWith(')')) return part.slice(1, -1).split('|')[0];
+    if (!part.startsWith('{') || !part.endsWith('}')) return part;
+    const [name, type = 'text'] = part.slice(1, -1).split(':').map((x) => x.trim());
+    const number = type === 'number' || type === 'zahl';
+    return h('input', { type: number ? 'number' : 'text', class: number ? 'debug-number' : '', 'aria-label': name, placeholder: number ? null : name, value: number ? start : null });
+  });
+  const inputs = parts.filter((p) => typeof p !== 'string');
+  return h('form', {
+    class: 'debug-btn debug-slots',
+    title: 'Type the value, then press Enter or ▶',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const empty = inputs.find((input) => !input.value.trim());
+      if (empty) return empty.focus();
+      say(parts.map((p) => (typeof p === 'string' ? p : p.value.trim())).join(''));
+      $('#stage').focus();
+    },
+    // a click on the words goes to the (first) field
+    onclick: (e) => e.target === e.currentTarget && inputs[0]?.focus(),
+  }, ...parts, h('button', { type: 'submit', 'aria-label': `Say "${textForPatternPreview(pattern).replace(/\{([^:}]*)[^}]*\}/g, '$1')}"` }, '▶'));
 }
 
 function renderDebugPanel() {
@@ -1663,15 +1672,19 @@ function renderDebugPanel() {
   const v = rt?.voice;
   const button = (label, onclick, title = '') => h('button', { class: 'debug-btn', title, onclick: () => { onclick(); $('#stage').focus(); } }, label);
   const voice = [];
+  // 1-based, like "level 2"; the panel is redrawn when the level changes
+  const levelNumber = Math.max(1, (rt?.levelNames().indexOf(rt.level?.name) ?? 0) + 1);
   if (v) {
     for (const c of v._commands) {
       if (c.fallback) continue; // "*" catches anything – nothing to press
-      voice.push(button(c.raw, async () => {
-        const text = await textForPattern(c.raw);
-        if (text != null) v.simulate(text);
-      }, c.slots.length ? 'Asks for the placeholder values' : `Says "${textForPatternPreview(c.raw)}"`));
+      if (c.slots.length) voice.push(slotButton(c.raw, (text) => v.simulate(text), levelNumber));
+      else {
+        // "(done|check|finished)" shows and says the first alternative
+        const text = textForPatternPreview(c.raw);
+        voice.push(button(text, () => v.simulate(text), `Says "${text}" (pattern: ${c.raw})`));
+      }
     }
-    for (const i of v._intents) voice.push(button(i.name, () => v.simulateIntent(i.name), `Intent – as if you said "${i.examples[0]}"`));
+    for (const i of v._intents) voice.push(button(i.name.replaceAll('_', ' '), () => v.simulateIntent(i.name), `Intent – as if you said "${i.examples[0]}"`));
     for (const options of v._listenOptions) for (const o of options) voice.push(button(o, () => v.simulate(o), `Says "${o}"`));
   }
   const custom = rt ? [...rt._debugButtons].map((b) => button(b.label, () => b.fn())) : [];
@@ -1942,7 +1955,10 @@ async function run({ startLevel, project: override } = {}) {
   });
   rt.on('voice', (info) => renderVoice(info));
   rt.on('debug', queueDebugPanel);
-  rt.on('level', (level) => ($('#run-level').textContent = level?.name ? `Level: ${level.name}` : ''));
+  rt.on('level', (level) => {
+    $('#run-level').textContent = level?.name ? `Level: ${level.name}` : '';
+    queueDebugPanel(); // "level [n]" shows the new level
+  });
   $('#run-title').textContent = project.name;
   $('#run-level').textContent = '';
   $('#run-console-list').replaceChildren();

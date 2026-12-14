@@ -165,6 +165,9 @@ export function compilePattern(pattern, { folded = false } = {}) {
   return { re: new RegExp(`(?:^|\\s)${src}${tail}`), slots, raw: pattern };
 }
 
+/** How close an interim result must be to one of an intent's quick words. */
+const QUICK_THRESHOLD = 0.9;
+
 function slotValue(raw, type) {
   if (type === 'zahl' || type === 'number') return parseNumber(raw);
   return normalize(raw);
@@ -474,7 +477,14 @@ export class VoiceInput extends Emitter {
     // One intent per utterance: once one fired (usually on an interim result), the rest of the
     // sentence must not trigger another one – the final "stop" would otherwise go to the
     // closest remaining intent, e.g. "start over".
-    const candidates = alreadyMatched ? [] : [...this._intents].filter((intent) => final || intent.interim);
+    const candidates = alreadyMatched ? [] : [...this._intents].filter((intent) => final || intent.interim || intent.quick.length);
+    // What each intent is compared with: interim results only reach the quick words (if an
+    // intent has some), the final result reaches its examples and its quick words.
+    const phrases = [];
+    for (const { name, examples, quick, threshold } of candidates) {
+      if (quick.length) phrases.push({ id: name, examples: quick, threshold: Math.max(QUICK_THRESHOLD, threshold) });
+      if (final || !quick.length) phrases.push({ id: name, examples, threshold });
+    }
     if (!candidates.length || !alts.length) {
       if (final) this._intentFired.clear();
       return alreadyMatched;
@@ -483,14 +493,14 @@ export class VoiceInput extends Emitter {
     let match;
     try {
       if (this._intentModelFailed) throw new Error('model unavailable');
-      match = await intentModel.match(alts, candidates.map(({ name, examples, threshold }) => ({ id: name, examples, threshold })));
+      match = await intentModel.match(alts, phrases);
     } catch (e) {
       if (e?.message !== 'model unavailable') this._intentModelWarning(e);
       // Keep the API usable if the model cannot download or run.
-      for (const intent of candidates) {
-        const hit = bestMatch(alts[0], intent.examples, Math.max(0.72, intent.threshold));
+      for (const { id, examples, threshold } of phrases) {
+        const hit = bestMatch(alts[0], examples, Math.max(0.72, threshold));
         if (hit) {
-          match = { id: intent.name, score: hit.score, example: hit.option };
+          match = { id, score: hit.score, example: hit.option };
           break;
         }
       }
@@ -516,7 +526,7 @@ export class VoiceInput extends Emitter {
 
   _warmIntentModel() {
     if (!VoiceInput.supported || typeof Worker === 'undefined') return Promise.resolve(false);
-    const examples = [...new Set([...this._intents].flatMap((intent) => intent.examples))];
+    const examples = [...new Set([...this._intents].flatMap((intent) => [...intent.examples, ...intent.quick]))];
     const signature = JSON.stringify(examples);
     if (signature === this._intentWarmSignature) return this._intentModelWarm;
     this._intentWarmSignature = signature;
@@ -599,14 +609,17 @@ export class VoiceInput extends Emitter {
   /**
    * Maps a few example phrases to an action. Matches interim transcripts by default
    * for quick game controls; each intent fires at most once per utterance.
+   * With `quick` words (e.g. ["red"]), only those react while the person is still speaking
+   * (strict threshold); the examples ("paint red") then wait for the final result.
    */
-  intent(name, { examples = [], onMatch, threshold = 0.48, interim = true } = {}, { persistent = false } = {}) {
+  intent(name, { examples = [], quick = [], onMatch, threshold = 0.48, interim = true } = {}, { persistent = false } = {}) {
     if (!Array.isArray(examples) || !examples.length) throw new TypeError('voice.intent() needs at least one example phrase.');
-    if (examples.some((phrase) => !String(phrase).trim())) throw new TypeError('voice.intent() examples cannot be empty.');
+    if (!Array.isArray(quick)) throw new TypeError('voice.intent() quick must be a list of words.');
+    if ([...examples, ...quick].some((phrase) => !String(phrase).trim())) throw new TypeError('voice.intent() examples cannot be empty.');
     if (typeof onMatch !== 'function') throw new TypeError('voice.intent() needs an onMatch callback.');
     if ([...this._intents].some((intent) => intent.name === name)) throw new TypeError(`voice.intent() name "${name}" is already registered.`);
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) throw new RangeError('voice.intent() threshold must be between 0 and 1.');
-    const entry = { name, examples: examples.map((phrase) => String(phrase)), fn: this.rt._guard(onMatch), threshold, interim };
+    const entry = { name, examples: examples.map(String), quick: quick.map(String), fn: this.rt._guard(onMatch), threshold, interim };
     this._intents.add(entry);
     this._debugChanged();
     this._warmIntentModel();
