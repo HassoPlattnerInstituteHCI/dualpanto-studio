@@ -106,7 +106,8 @@ export class Runtime extends Emitter {
       this._reportError(e);
     }
     if (this.running && !this.level) {
-      const first = this.project.startLevel ?? this.project.levels?.[0]?.name;
+      // the top playable level; startLevel (▶ Test) may also open a "Preview only" level
+      const first = this.project.startLevel ?? this.project.levels?.find((l) => !l.previewOnly)?.name;
       if (first) await this.loadLevel(first);
       else this._activateDeferredObstacles();
     }
@@ -976,8 +977,10 @@ export class Runtime extends Emitter {
     return false;
   }
 
+  /** Playable levels: "Preview only" levels (just a picture for the launcher) are left out, so
+   *  nextLevel() and the `levels` list skip them. loadLevel(name) can still open one directly. */
   levelNames() {
-    const names = (this.project.levels ?? []).map((l) => l.name);
+    const names = (this.project.levels ?? []).filter((l) => !l.previewOnly).map((l) => l.name);
     for (const n of this._codeLevels.keys()) if (!names.includes(n)) names.push(n);
     return names;
   }

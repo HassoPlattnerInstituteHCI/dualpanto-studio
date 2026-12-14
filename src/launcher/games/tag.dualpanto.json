@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "name": "Tag",
+  "description": "It hides in random places, a tone tells you the distance. Shows it.moveTo and every().",
+  "script": "// Main script: greeting and score.\nstate.score = 0;\nspeak(\"Tag! It is hiding. The closer you get, the higher the tone.\");\n",
+  "levels": [
+    {
+      "id": "o11",
+      "name": "Field",
+      "intro": "",
+      "script": "// Game logic for the level \"Field\".\n\n// randomPoint(margin) returns a point that both Me AND It can reach\nasync function hide() {\n  await it.moveTo(randomPoint(15), { speed: 150 });\n}\n\nawait hide();\n\nevery(400, () => {\n  if (it.isMoving) return;\n  const d = me.distanceTo(it);\n  sound.beep(1000 - Math.min(800, d * 4), 60);\n  if (d < 15) {\n    state.score++;\n    speak(`Caught! ${state.score} points.`, { interrupt: true });\n    hide();\n  }\n});\n",
+      "spawn": {
+        "me": {
+          "x": 230,
+          "y": 125
+        }
+      },
+      "objects": []
+    },
+    {
+      "id": "l2e7c4ed4",
+      "name": "Preview",
+      "intro": "",
+      "script": "",
+      "spawn": {},
+      "view": "full",
+      "objects": [
+        {
+          "type": "zone",
+          "shape": "circle",
+          "x": 180,
+          "y": 100,
+          "r": 36,
+          "id": "o186d4842"
+        },
+        {
+          "type": "zone",
+          "shape": "circle",
+          "x": 180,
+          "y": 100,
+          "r": 22,
+          "id": "oc450b4fe"
+        },
+        {
+          "type": "zone",
+          "shape": "circle",
+          "x": 180,
+          "y": 100,
+          "r": 9,
+          "id": "o2a415b6a"
+        },
+        {
+          "type": "entity",
+          "shape": "circle",
+          "x": 180,
+          "y": 100,
+          "r": 4,
+          "color": "#b07cff",
+          "id": "o1d9947eb"
+        }
+      ],
+      "previewOnly": true,
+      "launcherPreview": true
+    }
+  ],
+  "startLevel": null,
+  "assets": [],
+  "settings": {
+    "lang": "en-US",
+    "device": "ember",
+    "boundary": false
+  }
+}

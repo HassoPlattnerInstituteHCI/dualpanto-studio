@@ -1,0 +1,543 @@
+{
+  "version": 1,
+  "name": "Pac-Man",
+  "description": "Pac-Man for the DualPanto, built up in levels: corridor, turns, pellets, junctions.",
+  "script": "// Pac-Man for the DualPanto, built up in small steps: every level adds one new thing.\n// You are Pac-Man: the Me handle. The corridors are a haptic graph: the hand slides in a\n// groove, turns at the junctions and settles into dips at the corners and crossings.\n// It needs firmware with protocol revision 7.\n\n// R = start the current level again\nonKey(\"r\", () => panto.loadLevel(panto.level.name));\n",
+  "levels": [
+    {
+      "id": "l1",
+      "name": "Corridor",
+      "view": "square",
+      "intro": "Level 1. Go right.",
+      "script": "// Level 1: feel the corridor and follow it to the end.\nlevel.zone(\"End\").onEnter(async () => {\n  await sound.success();\n  await speak(\"Well done.\");\n  panto.loadLevel(\"Turns\");\n});\n",
+      "spawn": {
+        "me": {
+          "x": 146,
+          "y": 103
+        }
+      },
+      "objects": [
+        {
+          "id": "r1",
+          "type": "graph",
+          "name": "Path",
+          "points": [
+            {
+              "x": 146,
+              "y": 103,
+              "entry": true
+            },
+            {
+              "x": 214,
+              "y": 103,
+              "entry": true
+            }
+          ],
+          "edges": [
+            [
+              0,
+              1
+            ]
+          ],
+          "capture": 5,
+          "junction": 4,
+          "breakaway": 15,
+          "sinkRadius": 8,
+          "sinkDepth": 1,
+          "handles": "me"
+        },
+        {
+          "id": "z1",
+          "type": "zone",
+          "name": "End",
+          "shape": "circle",
+          "x": 212,
+          "y": 103,
+          "r": 7,
+          "speak": ""
+        }
+      ]
+    },
+    {
+      "id": "l2",
+      "name": "Turns",
+      "view": "square",
+      "intro": "Level 2. Two corners.",
+      "script": "// Level 2: corners. The corridor turns twice.\nlevel.zone(\"End\").onEnter(async () => {\n  await sound.success();\n  await speak(\"Well done.\");\n  panto.loadLevel(\"Pellets\");\n});\n",
+      "spawn": {
+        "me": {
+          "x": 146,
+          "y": 71
+        }
+      },
+      "objects": [
+        {
+          "id": "r2",
+          "type": "graph",
+          "name": "Path",
+          "points": [
+            {
+              "x": 146,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 135,
+              "entry": true
+            },
+            {
+              "x": 160,
+              "y": 135,
+              "entry": true
+            }
+          ],
+          "edges": [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "capture": 5,
+          "junction": 4,
+          "breakaway": 15,
+          "sinkRadius": 8,
+          "sinkDepth": 1,
+          "handles": "me"
+        },
+        {
+          "id": "z2",
+          "type": "zone",
+          "name": "Corner 1",
+          "shape": "circle",
+          "x": 213,
+          "y": 71,
+          "r": 7,
+          "speak": "Corner."
+        },
+        {
+          "id": "z3",
+          "type": "zone",
+          "name": "Corner 2",
+          "shape": "circle",
+          "x": 213,
+          "y": 135,
+          "r": 7,
+          "speak": "Corner."
+        },
+        {
+          "id": "z4",
+          "type": "zone",
+          "name": "End",
+          "shape": "circle",
+          "x": 162,
+          "y": 135,
+          "r": 7,
+          "speak": ""
+        }
+      ]
+    },
+    {
+      "id": "l3",
+      "name": "Pellets",
+      "view": "square",
+      "intro": "Level 3. Eat all pellets.",
+      "script": "// Level 3: pellets. Eat them all; speech counts how many are left.\nconst pellets = level.items();\nlet eaten = 0;\n\nfor (const pellet of pellets) {\n  pellet.onCollect(async () => {\n    eaten++;\n    const left = pellets.length - eaten;\n    if (left > 1) speak(left + \" left.\", { interrupt: true });\n    else if (left === 1) speak(\"One left.\", { interrupt: true });\n    else {\n      await sound.success();\n      await speak(\"Well done.\", { interrupt: true });\n      panto.loadLevel(\"Junctions\");\n    }\n  });\n}\n",
+      "spawn": {
+        "me": {
+          "x": 147,
+          "y": 135
+        }
+      },
+      "objects": [
+        {
+          "id": "r3",
+          "type": "graph",
+          "name": "Path",
+          "points": [
+            {
+              "x": 147,
+              "y": 135,
+              "entry": true
+            },
+            {
+              "x": 147,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 135,
+              "entry": true
+            }
+          ],
+          "edges": [
+            [
+              0,
+              1
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "capture": 5,
+          "junction": 4,
+          "breakaway": 15,
+          "sinkRadius": 8,
+          "sinkDepth": 1,
+          "handles": "me"
+        },
+        {
+          "id": "p1",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 1",
+          "x": 147,
+          "y": 100,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p2",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 2",
+          "x": 170,
+          "y": 71,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p3",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 3",
+          "x": 190,
+          "y": 71,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p4",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 4",
+          "x": 213,
+          "y": 90,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p5",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 5",
+          "x": 213,
+          "y": 120,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        }
+      ]
+    },
+    {
+      "id": "l4",
+      "name": "Junctions",
+      "view": "square",
+      "intro": "Level 4. Junctions. Eat all pellets.",
+      "script": "// Level 4: junctions. Three corridors cross three others; each junction says which ways are open.\nconst pellets = level.items();\nlet eaten = 0;\n\nfor (const pellet of pellets) {\n  pellet.onCollect(async () => {\n    eaten++;\n    const left = pellets.length - eaten;\n    if (left > 1) speak(left + \" left.\", { interrupt: true });\n    else if (left === 1) speak(\"One left.\", { interrupt: true });\n    else {\n      await sound.success();\n      speak(\"Maze finished!\", { interrupt: true });\n    }\n  });\n}\n",
+      "spawn": {
+        "me": {
+          "x": 147,
+          "y": 71
+        }
+      },
+      "objects": [
+        {
+          "id": "r4",
+          "type": "graph",
+          "name": "Path",
+          "points": [
+            {
+              "x": 147,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 180,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 71,
+              "entry": true
+            },
+            {
+              "x": 147,
+              "y": 103,
+              "entry": true
+            },
+            {
+              "x": 180,
+              "y": 103,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 103,
+              "entry": true
+            },
+            {
+              "x": 147,
+              "y": 135,
+              "entry": true
+            },
+            {
+              "x": 180,
+              "y": 135,
+              "entry": true
+            },
+            {
+              "x": 213,
+              "y": 135,
+              "entry": true
+            }
+          ],
+          "edges": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              4
+            ],
+            [
+              2,
+              5
+            ],
+            [
+              3,
+              4
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              4,
+              5
+            ],
+            [
+              4,
+              7
+            ],
+            [
+              5,
+              8
+            ],
+            [
+              6,
+              7
+            ],
+            [
+              7,
+              8
+            ]
+          ],
+          "capture": 5,
+          "junction": 4,
+          "breakaway": 15,
+          "sinkRadius": 8,
+          "sinkDepth": 1,
+          "handles": "me"
+        },
+        {
+          "id": "z5",
+          "type": "zone",
+          "name": "Junction top",
+          "shape": "circle",
+          "x": 180,
+          "y": 71,
+          "r": 6,
+          "speak": "Left, right, down."
+        },
+        {
+          "id": "z6",
+          "type": "zone",
+          "name": "Junction left",
+          "shape": "circle",
+          "x": 147,
+          "y": 103,
+          "r": 6,
+          "speak": "Up, down, right."
+        },
+        {
+          "id": "z7",
+          "type": "zone",
+          "name": "Crossing",
+          "shape": "circle",
+          "x": 180,
+          "y": 103,
+          "r": 6,
+          "speak": "All ways."
+        },
+        {
+          "id": "z8",
+          "type": "zone",
+          "name": "Junction right",
+          "shape": "circle",
+          "x": 213,
+          "y": 103,
+          "r": 6,
+          "speak": "Up, down, left."
+        },
+        {
+          "id": "z9",
+          "type": "zone",
+          "name": "Junction bottom",
+          "shape": "circle",
+          "x": 180,
+          "y": 135,
+          "r": 6,
+          "speak": "Left, right, up."
+        },
+        {
+          "id": "p11",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 1",
+          "x": 196,
+          "y": 71,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p12",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 2",
+          "x": 147,
+          "y": 87,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p13",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 3",
+          "x": 180,
+          "y": 87,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p14",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 4",
+          "x": 196,
+          "y": 103,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p15",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 5",
+          "x": 213,
+          "y": 119,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        },
+        {
+          "id": "p16",
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "name": "Pellet 6",
+          "x": 163,
+          "y": 135,
+          "r": 6,
+          "speak": "",
+          "sound": "",
+          "solid": false,
+          "handle": "me"
+        }
+      ]
+    }
+  ]
+}

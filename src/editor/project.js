@@ -38,6 +38,10 @@ export function normalize(p) {
       // older zoom presets ('both', 'single') show the full area
       view: l.view === 'square' || l.view === 'rhombus' ? l.view : 'full',
       objects: (l.objects ?? []).map((o) => ({ id: o.id ?? uid('o'), ...o })),
+      // launcher: the level shown on the game's tile / a level only for that picture, skipped when playing.
+      // Only stored when set, so existing projects stay unchanged.
+      ...(l.launcherPreview ? { launcherPreview: true } : {}),
+      ...(l.previewOnly ? { previewOnly: true } : {}),
     })),
     // sounds: metadata only, the audio data itself lives in IndexedDB (assets.js)
     assets: (p.assets ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type ?? '', size: a.size ?? 0, created: a.created ?? Date.now(),

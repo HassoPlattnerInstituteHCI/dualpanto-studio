@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "name": "Snake",
+  "description": "Steer with the Left and Right arrow keys. Me follows the snake’s head; a rail along the body lets you trace the snake with It.",
+  "script": "// Snake is steered with the Left and Right arrow keys.\n",
+  "levels": [
+    {
+      "id": "snake_level",
+      "name": "Snake",
+      "view": "square",
+      "intro": "Snake. Press the Left or Right arrow key to turn the snake. Me follows the snake head. Use It to feel the snake's body along its rail, and find the food by following the diagonal rails that cross at it. A bright tone means food.",
+      "spawn": {
+        "me": {
+          "x": 180,
+          "y": 135
+        },
+        "it": {
+          "x": 180,
+          "y": 105
+        }
+      },
+      "objects": [
+        {
+          "id": "snake_frame",
+          "type": "wall",
+          "name": "Play area",
+          "points": [
+            {
+              "x": 142,
+              "y": 65
+            },
+            {
+              "x": 218,
+              "y": 65
+            },
+            {
+              "x": 218,
+              "y": 141
+            },
+            {
+              "x": 142,
+              "y": 141
+            }
+          ],
+          "closed": true,
+          "handles": "both"
+        }
+      ],
+      "script": "// Steer with the Left and Right arrow keys (turns relative to the snake's heading).\n// Me follows the snake head; a rail runs along the snake's body so It can trace it.\n// The 9 × 9 grid is entirely inside the square reached by both handles.\nconst N = 9, CELL = 8, X0 = 144, Y0 = 67, STEP = 0.9;\nconst snake = [{ x: 4, y: 4 }, { x: 3, y: 4 }, { x: 2, y: 4 }];\nlet direction = { x: 1, y: 0 }, turns = [], food = null, score = 0, elapsed = 0, ended = false;\nlet parts = [], headMarker = null;\n// bodyRails[i] connects snake[i] and snake[i + 1]. Only the changed ends are rebuilt each step,\n// so the device gets at most one new and one removed rail per move.\nconst bodyRails = [];\n// Two diagonal It-only rails cross at the food and run to the board edges,\n// so It can catch one anywhere and slide along it to the food.\nlet foodRails = [], itOnFood = false;\nfunction markFood() {\n  foodRails.forEach((rail) => rail.remove());\n  foodRails = [];\n  if (!food) return;\n  const c = point(food), X1 = X0 + N * CELL, Y1 = Y0 + N * CELL;\n  const diagonal = (sy) => {\n    // Points c + t * (1, sy), clipped to the board.\n    const lo = Math.max(X0 - c.x, sy > 0 ? Y0 - c.y : c.y - Y1);\n    const hi = Math.min(X1 - c.x, sy > 0 ? Y1 - c.y : c.y - Y0);\n    return panto.rail([{ x: c.x + lo, y: c.y + sy * lo }, { x: c.x + hi, y: c.y + sy * hi }], { strength: 2, handles: \"it\", name: \"Food\" });\n  };\n  foodRails = [diagonal(1), diagonal(-1)];\n}\n// A soft tick when It reaches the food.\nit.onMove((pos) => {\n  const near = !!food && Math.hypot(pos.x - point(food).x, pos.y - point(food).y) < 2.5;\n  if (near && !itOnFood) sound.beep(1200, 60, { volume: 0.15 });\n  itOnFood = near;\n});\n\nfunction point(cell) { return { x: X0 + (cell.x + 0.5) * CELL, y: Y0 + (cell.y + 0.5) * CELL }; }\nfunction bodyRail(a, b) { return panto.rail([point(a), point(b)], { strength: 3, handles: \"it\", name: \"Snake body\" }); }\nfor (let i = 0; i < snake.length - 1; i++) bodyRails.push(bodyRail(snake[i], snake[i + 1]));\n\nfunction draw() {\n  parts.forEach((part) => part.remove());\n  if (!headMarker) {\n    headMarker = panto.entity({ ...point(snake[0]), r: 3.2, color: \"#176b45\", handles: \"both\", name: \"Snake head\" });\n    me.switchTo(headMarker, { speed: 100, rotation: null });\n  } else headMarker.position = point(snake[0]);\n  parts = snake.slice(1).map((cell) => panto.entity({ ...point(cell), r: 3.2, color: \"#39a96b\", handles: \"both\", name: \"Snake\" }));\n  if (food) parts.push(panto.entity({ ...point(food), r: 3, color: \"#e63946\", handles: \"both\", name: \"Food\" }));\n}\n// Right = clockwise, Left = counter-clockwise (y grows downwards).\nfunction turn(dir) {\n  if (ended || turns.length >= 2) return;\n  turns.push(dir);\n}\nonKey(\"ArrowLeft\", () => turn(-1));\nonKey(\"ArrowRight\", () => turn(1));\nfunction placeFood() {\n  const empty = [];\n  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!snake.some((cell) => cell.x === x && cell.y === y)) empty.push({ x, y });\n  if (!empty.length) { ended = true; food = null; markFood(); speak(`You filled the board! You win. Score ${score}.`, { interrupt: true }); return; }\n  food = empty[Math.floor(Math.random() * empty.length)];\n  markFood();\n  sound.beep(880, 120, { volume: 0.2 });\n}\nfunction finish(message) {\n  ended = true;\n  sound.beep(180, 350);\n  speak(`${message} Score ${score}.`, { interrupt: true });\n}\nfunction step() {\n  if (ended) return;\n  const t = turns.shift();\n  if (t === 1) direction = { x: -direction.y, y: direction.x };\n  else if (t === -1) direction = { x: direction.y, y: -direction.x };\n  const head = { x: snake[0].x + direction.x, y: snake[0].y + direction.y };\n  const eating = head.x === food.x && head.y === food.y;\n  if (head.x < 0 || head.x >= N || head.y < 0 || head.y >= N) return finish(\"You hit the edge.\");\n  if (snake.slice(0, eating ? undefined : -1).some((cell) => cell.x === head.x && cell.y === head.y)) return finish(\"You hit your tail.\");\n  bodyRails.unshift(bodyRail(head, snake[0]));\n  snake.unshift(head);\n  if (eating) { score++; sound.beep(660, 110); speak(`Food. Score ${score}.`, { interrupt: true }); placeFood(); }\n  else { snake.pop(); bodyRails.pop().remove(); }\n  draw();\n}\nplaceFood();\nit.free(); // It explores the board and feels the snake's body along its rail.\ndraw();\npanto.onFrame((dt) => { if (ended) return; elapsed += dt; if (elapsed >= STEP) { elapsed -= STEP; step(); } });\n"
+    },
+    {
+      "id": "l0fd13261",
+      "name": "Preview",
+      "intro": "",
+      "script": "",
+      "spawn": {},
+      "view": "square",
+      "objects": [
+        {
+          "id": "o3dc82e20",
+          "type": "wall",
+          "name": "Play area",
+          "points": [
+            {
+              "x": 142,
+              "y": 65
+            },
+            {
+              "x": 218,
+              "y": 65
+            },
+            {
+              "x": 218,
+              "y": 141
+            },
+            {
+              "x": 142,
+              "y": 141
+            }
+          ],
+          "closed": true,
+          "handles": "both"
+        },
+        {
+          "type": "rail",
+          "points": [
+            {
+              "x": 152,
+              "y": 128
+            },
+            {
+              "x": 152,
+              "y": 104
+            },
+            {
+              "x": 178,
+              "y": 104
+            },
+            {
+              "x": 178,
+              "y": 82
+            },
+            {
+              "x": 196,
+              "y": 82
+            }
+          ],
+          "id": "od1000394"
+        },
+        {
+          "type": "entity",
+          "shape": "circle",
+          "x": 196,
+          "y": 82,
+          "r": 4.5,
+          "color": "#39ff88",
+          "id": "o7b5e416f"
+        },
+        {
+          "type": "entity",
+          "kind": "item",
+          "shape": "circle",
+          "x": 202,
+          "y": 124,
+          "r": 3,
+          "id": "o295383b3"
+        }
+      ],
+      "previewOnly": true,
+      "launcherPreview": true
+    }
+  ],
+  "startLevel": null,
+  "assets": [],
+  "settings": {
+    "lang": "en-US",
+    "device": "ember",
+    "boundary": false
+  },
+  "folderSlugs": {
+    "snake_level": "snake"
+  }
+}
