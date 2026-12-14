@@ -1,7 +1,8 @@
 // Template projects are ordinary exported .dualpanto.json files in this folder.
 // templates.json lists them, because static hosts like GitHub Pages have no directory
-// listing. The local dev server does have one, so a project copied into this folder shows
-// up right away; the console then reminds you to add it to templates.json as well.
+// listing; its order is the order in "New project". The local dev server does have a listing,
+// so a project copied into this folder shows up right away (at the end); the console then
+// reminds you to add it to templates.json as well.
 
 const directoryUrl = new URL('./', import.meta.url);
 const manifestUrl = new URL('./templates.json', import.meta.url);

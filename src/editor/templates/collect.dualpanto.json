@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "tpl_collect",
-  "name": "Collect (enemies & items)",
-  "description": "Collect three items while avoiding an enemy. Shows level.entity, patrol, follow and onFrame.",
+  "name": "Collect",
+  "description": "Collect three items while avoiding an enemy. Shows enemies and items with level.entity, patrol, follow and onFrame.",
   "script": "// Main script: score and greeting.\n// You place enemies and items in the level editor (tools \"Enemy\" and \"Item\").\n// They are shown and react to touch – they are not attached to the device.\n\nstate.score = 0;\nspeak(\"Collect the three items. The enemy walks back and forth – avoid it.\");\n",
   "levels": [
     {
