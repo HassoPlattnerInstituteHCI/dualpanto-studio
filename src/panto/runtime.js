@@ -28,6 +28,14 @@ import { createMenu } from './menu.js';
 
 export { StopSignal, Scope, Handle, WorldObject, Obstacle, Graph, Zone, Entity, Level };
 
+// A StopSignal only means "the program was stopped". Async game code that nobody awaits (e.g. a turn
+// that was still moving a handle when Stop was pressed) can let it escape – that is not an error.
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (e) => {
+    if (e.reason instanceof StopSignal || e.reason?.name === 'StopSignal') e.preventDefault();
+  });
+}
+
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 // ---------------------------------------------------------------------------
@@ -37,11 +45,14 @@ export class Runtime extends Emitter {
    * @param {object} opts
    * @param {object} opts.device  Emulator or SerialDevice
    * @param {object} opts.project project data (script, levels, settings)
+   * @param {boolean} [opts.silent] for the launcher's live previews: no speech, sound, microphone,
+   *   keyboard or browser dialogs, and storage only in memory – nothing leaves the preview
    */
-  constructor({ device, project }) {
+  constructor({ device, project, silent = false }) {
     super();
     this.device = device;
     this.project = project;
+    this.silent = silent;
     this.running = false;
     this._deferObstacleActivation = false;
     this._levelLoadToken = 0;
@@ -83,12 +94,14 @@ export class Runtime extends Emitter {
       d.on('graphState', (e) => this._onGraphState(e)),
       d.on('deviceReset', () => this._reupload())
     );
-    this._onKeyDown = (e) => this._handleKey(e);
-    window.addEventListener('keydown', this._onKeyDown);
     this._startTicker();
     this.log('info', `▶ Start (${d.kind === 'serial' ? 'DualPanto' : 'Emulator'})`);
-    this._checkVoices();
-    this._startPiper();
+    if (!this.silent) {
+      this._onKeyDown = (e) => this._handleKey(e);
+      window.addEventListener('keydown', this._onKeyDown);
+      this._checkVoices();
+      this._startPiper();
+    }
     try {
       await this._setupBoundary();
     } catch (e) {
@@ -139,7 +152,7 @@ export class Runtime extends Emitter {
     this._unsub = [];
     window.removeEventListener('keydown', this._onKeyDown);
     this.stopSounds();
-    this._stopSpeech();
+    if (!this.silent) this._stopSpeech(); // a preview never spoke: don't cut off anything else
     this.voice.dispose();
     this._audio?.close?.();
     this.caption = '';
@@ -1050,6 +1063,7 @@ export class Runtime extends Emitter {
   }
 
   speak(text, { interrupt = false, lang, rate = 1, pitch = 1, voice } = {}) {
+    if (this.silent) return Promise.resolve();
     text = String(text ?? '');
     this.caption = text;
     this.emit('speech', text);
@@ -1166,7 +1180,7 @@ export class Runtime extends Emitter {
   }
 
   beep(freq = 440, ms = 150, { volume = 0.2, type = 'sine' } = {}) {
-    if (!this.running) return Promise.resolve();
+    if (!this.running || this.silent) return Promise.resolve();
     const ctx = this._ctx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1217,7 +1231,7 @@ export class Runtime extends Emitter {
    */
   playSound(name, { volume = 1, loop = false, rate = 1 } = {}) {
     const handle = { stopped: false, stop: () => {}, ended: Promise.resolve() };
-    if (!this.running) return handle;
+    if (!this.running || this.silent) return handle;
     let resolveEnded;
     handle.ended = new Promise((r) => (resolveEnded = r));
     this._playing ??= new Set();
@@ -1368,6 +1382,7 @@ export class Runtime extends Emitter {
         const names = rt.levelNames();
         const i = names.indexOf(rt.level?.name);
         if (i >= 0 && i < names.length - 1) return rt.loadLevel(names[i + 1]);
+        if (i === names.length - 1) rt.emit('finished'); // past the last level: the launcher preview starts over
         return Promise.resolve(null);
       },
       /** onLevel(name, fn) or onLevel(fn): runs fn(level) every time the level is loaded. */
@@ -1453,6 +1468,11 @@ export class Runtime extends Emitter {
     };
 
     const prefix = `dualpanto:${rt.project.id ?? 'default'}:`;
+    // a preview must not overwrite saved data (e.g. high scores): it keeps it in memory
+    const memory = new Map();
+    const localStorage = rt.silent
+      ? { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: (k) => memory.delete(k) }
+      : globalThis.localStorage;
     const storage = {
       get(key, fallback = null) {
         try {
@@ -1517,6 +1537,7 @@ export class Runtime extends Emitter {
       menu: (items, opts) => createMenu(rt, { speak, sound, onKey }, items, opts),
       /** Text input via keyboard. For blind users, voice.ask() is better. */
       prompt: async (question, def = '') => {
+        if (rt.silent) return def;
         await rt.speak(question, { interrupt: true });
         return window.prompt(question, def);
       },
@@ -1572,6 +1593,8 @@ export class Runtime extends Emitter {
       randomPoint,
       distance,
       voice: rt.voice,
+      /** true while the game plays as the launcher's silent live preview: games put their demo in `if (preview) { … }` */
+      preview: rt.silent,
       parseNumber,
       matchText: bestMatch,
       normalizeText,

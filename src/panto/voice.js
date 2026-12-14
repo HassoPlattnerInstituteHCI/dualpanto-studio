@@ -290,6 +290,7 @@ export class VoiceInput extends Emitter {
 
   /** Starts recognition. The first time, the browser asks for the microphone. */
   start(options = {}) {
+    if (this.rt?.silent) return this; // launcher preview: never ask for the microphone
     if (!SR) {
       this.rt?.log('warn', 'Voice input is only available in Chrome or Edge on desktop.');
       this._setState('error', 'unsupported');
@@ -525,6 +526,7 @@ export class VoiceInput extends Emitter {
   }
 
   _warmIntentModel() {
+    if (this.rt?.silent) return Promise.resolve(false); // launcher preview: no model download
     if (!VoiceInput.supported || typeof Worker === 'undefined') return Promise.resolve(false);
     const examples = [...new Set([...this._intents].flatMap((intent) => [...intent.examples, ...intent.quick]))];
     const signature = JSON.stringify(examples);

@@ -154,7 +154,9 @@ export function drawWorld(ctx, view, scene, opts = {}) {
   }
 
   // handles
-  for (const h of scene.handles ?? []) drawHandle(ctx, h, h.index === 0 ? c.me : c.it, px);
+  // handleScale < 1 draws smaller handles (small screens like the launcher tiles); without labels, no "Me"/"It"
+  const hpx = opts.handleScale ? (n) => px(n) * opts.handleScale : px;
+  for (const h of scene.handles ?? []) drawHandle(ctx, h, h.index === 0 ? c.me : c.it, hpx, opts.labels !== false);
 
   // in-progress drawing (level editor)
   if (scene.draft) {
@@ -407,7 +409,7 @@ function drawZone(ctx, o, c, px, opts) {
   ctx.globalAlpha = 1;
 }
 
-function drawHandle(ctx, h, color, px) {
+function drawHandle(ctx, h, color, px, withLabel = true) {
   // Line to the object the handle is attached to (switchTo/follow)
   if (h.followTo) {
     ctx.strokeStyle = hexA(color, 0.75);
@@ -453,7 +455,7 @@ function drawHandle(ctx, h, color, px) {
   ctx.moveTo(h.god.x, h.god.y);
   ctx.lineTo(h.god.x + Math.cos(a) * px(7), h.god.y + Math.sin(a) * px(7));
   ctx.stroke();
-  label(ctx, h.index === 0 ? 'Me' : 'It', h.god.x, h.god.y + px(20), color, px);
+  if (withLabel) label(ctx, h.index === 0 ? 'Me' : 'It', h.god.x, h.god.y + px(20), color, px);
 }
 
 function drawVertices(ctx, pts, color, px) {

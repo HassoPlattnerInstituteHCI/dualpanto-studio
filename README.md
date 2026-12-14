@@ -80,6 +80,10 @@ The launcher's games and apps are **separate from the templates** of "New projec
 
 **Preview picture:** each tile shows one level of the project. In the App Designer, the level panel has a **Launcher** row: **Preview** picks the level the tile shows (one per project; without a choice it's the first playable level), and **Preview only** marks a level that exists just for that picture – it is skipped when the program is played (it doesn't start there, `nextLevel()` and `levels` leave it out; ▶ Test can still open it). Use it for games whose start level looks empty because the script builds everything.
 
+**Live preview:** when the mouse rests on a tile, or it gets keyboard focus, its screen plays the real game after a short pause – in its own emulator and **silently**: no speech, sound, microphone or speech-model download, keys don't reach it, `storage` stays in memory (high scores are safe) and `ui.prompt` returns its default. It also plays while the launcher is locked. Leaving the tile brings the still picture back; with "reduce motion" switched on in the system, the pictures stay still. The preview **plays forever**: when the game ends (it calls `panto.stop()`, or `nextLevel()` runs past the last level) it starts over; a game that ends within 2 seconds is treated as broken and shows its still picture.
+
+**Demo:** nobody moves Me in a preview, so each game plays itself in its own way: the script variable `preview` is `true` there, and the game puts a few lines in `if (preview) { … }` – e.g. Pong's paddle follows the ball, Billiards shoots every few seconds. When the game is over or won, it calls `panto.stop()` so the preview starts over. A game without a demo still plays, just without Me moving.
+
 The launcher has two looks. In dark mode it is an arcade hall (neon, scanlines); the **Arcade look** switch in the top bar turns that off. In light mode it looks like the rest of the Studio.
 
 ## Layout
@@ -221,7 +225,7 @@ src/panto/piper-worker.js   Piper speech computed in a Web Worker
 src/panto/geometry.js       2D helpers
 src/editor/assets.js        sound storage (IndexedDB), export/import as Base64
 src/editor/folder.js        read/write a project as a folder (File System Access API)
-src/editor/launcher.js      launcher start page: game/app tiles, previews, device lock, look switch
+src/editor/launcher.js      launcher start page: game/app tiles, still and live previews, device lock, look switch
 src/launcher/               the launcher's games and apps: catalog.json + exported projects
 src/editor/*                code editor, level editor, renderer, templates, API docs
 ```

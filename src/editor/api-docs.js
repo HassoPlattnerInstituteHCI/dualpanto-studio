@@ -410,6 +410,8 @@ declare const ui: {
 declare const storage: { get<T = any>(key: string, fallback?: T): T; set(key: string, value: any): void; remove(key: string): void };
 /** Free-form object whose values survive level changes. */
 declare const state: Record<string, any>;
+/** true while the program plays as the silent live preview on the launcher: put a demo in if (preview) { … }. */
+declare const preview: boolean;
 declare function log(...values: any[]): void;
 declare function random(min?: number, max?: number): number;
 /** Random point the handle can reach (default: both), at least margin mm from the edge. */
@@ -661,6 +663,17 @@ await wait(2000);`)}
 menu.setItems([...]);   menu.focused   menu.remove();
 storage.set("notes", list);   storage.get("notes", [])`)}
   <p>The menu creates a rail on which every item snaps in and is announced. Enter or Space selects.</p>
+</section>
+<section>
+  <h3>Launcher preview (demo)</h3>
+  <p>On the launcher, a tile plays its game silently when you rest on it: no speech, sound, microphone or keys, and nobody moves Me. <code>preview</code> is <code>true</code> then, so the game can play itself:</p>
+  ${code(`if (preview) {
+  me.follow({ get position() { return { x: ball.x, y: 132 }; } }); // the paddle follows the ball
+  every(8000, () => shoot());                                       // or call what the pedal would do
+}
+// game over or won? end the run – the preview starts over
+if (preview) panto.stop();`)}
+  <p>The preview also starts over by itself when <code>nextLevel()</code> runs past the last level.</p>
 </section>
 <section>
   <h3>Emulator</h3>

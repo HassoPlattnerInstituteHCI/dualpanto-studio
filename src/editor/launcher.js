@@ -1,11 +1,13 @@
 // Launcher: the start page with the games and apps to play, and the way into the App Designer.
 // The markup lives in index.html (#launcher); this fills the tiles and switches the lock.
-// Each tile has a "screen" with a still preview of the game. Later the screen can be driven live
-// (preview on hover, screensaver) – it is just a canvas.
+// Each tile has a "screen" with a still preview of the game. On hover or keyboard focus the screen
+// plays the real game, silently, in its own emulator (startLivePreview – the screensaver can reuse it).
 
 import { h } from './dom.js';
 import { fitView, drawWorld, cssVar } from './renderer.js';
 import { previewLevel } from '../launcher/catalog.js';
+import { Emulator } from '../panto/emulator.js';
+import { Runtime } from '../panto/runtime.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -42,15 +44,116 @@ function boundingBox(objects) {
   return { x, y, width: Math.max(...xs) + pad - x, height: Math.max(...ys) + pad - y };
 }
 
+/** arcade: neon on black; plain look: the editor's own colors */
+function screenPalette() {
+  const bg = cssVar('--stage-bg', '#eeebe4');
+  return arcade() ? NEON : { area: bg, muted: bg }; // muted = background: hides the work-area border
+}
+
 function drawPreview(canvas, objects) {
   if (!canvas.clientWidth) return; // launcher hidden: drawn when it is shown
   const focus = boundingBox(objects);
   const bounds = { width: 400, height: 300 };
   const view = fitView(canvas, bounds, 10, focus ? { focus } : {});
-  // arcade: neon on black; plain look: the editor's own colors
-  const bg = cssVar('--stage-bg', '#eeebe4');
-  const palette = arcade() ? NEON : { area: bg, muted: bg }; // muted = background: hides the work-area border
-  drawWorld(canvas.getContext('2d'), view, { objects, spawn: null }, { grid: false, labels: false, palette });
+  drawWorld(canvas.getContext('2d'), view, { objects, spawn: null }, { grid: false, labels: false, palette: screenPalette() });
+}
+
+// ---- live preview: the real game in the tile, silent, in its own emulator ----
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const LIVE_DELAY_MS = 300; // passing over a tile with the mouse doesn't start anything
+let live = null; // { tile, device, rt, raf }
+let pending = null; // { tile, timer }
+
+const MIN_RUN_MS = 2000; // a game that ends sooner is broken: show the still picture instead of looping
+
+/** Plays the tile's game in its screen until stopLivePreview(), starting over whenever it finishes. */
+export function startLivePreview(tile) {
+  if (live?.tile === tile) return;
+  stopLivePreview();
+  if (reducedMotion.matches || !tile.canvas.clientWidth) return;
+  playLive(tile);
+}
+
+function playLive(tile) {
+  const project = tile.entry.project();
+  const device = new Emulator();
+  device.connect();
+  const rt = new Runtime({ device, project, silent: true });
+  let finished = false; // nextLevel() past the last level
+  rt.on('finished', () => (finished = true));
+  const startedAt = performance.now();
+  // the same zoom as the still picture of the level that is played, so the screen doesn't jump
+  // (an app without a playable level, like Voice notes, zooms to its preview level instead)
+  const played = project.levels?.find((l) => !l.previewOnly) ?? previewLevel(project);
+  let focus = boundingBox(played?.objects ?? []);
+  let focusLevel = null; // re-zoomed when the game loads another level (Pac-Man's levels grow)
+  live = { tile, device, rt, raf: 0 };
+  const frame = () => {
+    if (live?.rt !== rt) return;
+    if (!tile.canvas.clientWidth) return stopLivePreview(); // launcher hidden
+    if (!rt.running || finished) {
+      // the game is over (it stopped, or ran past its last level): start over, forever
+      if (performance.now() - startedAt < MIN_RUN_MS) return stopLivePreview();
+      endLive();
+      return playLive(tile);
+    }
+    const level = rt.level?.data;
+    if (level && level !== focusLevel) {
+      focusLevel = level;
+      focus = boundingBox(level.objects ?? []) ?? focus;
+    }
+    const view = fitView(tile.canvas, device.bounds, 10, focus ? { focus } : {});
+    const scene = { objects: [...rt.objects.values()], handles: device.handles, spawn: null };
+    drawWorld(tile.canvas.getContext('2d'), view, scene, { grid: false, labels: false, handleScale: 0.5, palette: screenPalette() });
+    live.raf = requestAnimationFrame(frame);
+  };
+  tile.el.classList.add('live');
+  rt.start().catch(() => {}); // script errors stay inside the preview
+  live.raf = requestAnimationFrame(frame);
+}
+
+/** Stops the running game and its emulator; returns its tile. */
+function endLive() {
+  const { tile, device, rt, raf } = live;
+  live = null;
+  cancelAnimationFrame(raf);
+  rt.stop();
+  device.disconnect();
+  return tile;
+}
+
+/** Stops the live preview (if any) and puts the still picture back. */
+export function stopLivePreview() {
+  clearTimeout(pending?.timer);
+  pending = null;
+  if (!live) return;
+  const tile = endLive();
+  tile.el.classList.remove('live');
+  drawPreview(tile.canvas, tile.objects);
+}
+
+/** Starts the preview after a short pause on the tile; null stops it. */
+function hoverTile(tile) {
+  if (tile === (pending?.tile ?? live?.tile ?? null)) return;
+  stopLivePreview();
+  if (tile) pending = { tile, timer: setTimeout(() => startLivePreview(tile), LIVE_DELAY_MS) };
+}
+
+/** The tile under the pointer. Hit-tested by position, because locked tiles are inert and get no events. */
+function tileAt(x, y) {
+  return tiles.find((t) => {
+    const r = t.el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }) ?? null;
+}
+
+function bindLivePreview() {
+  const library = $('.launcher-library');
+  library.addEventListener('pointermove', (e) => hoverTile(tileAt(e.clientX, e.clientY)));
+  library.addEventListener('pointerleave', () => hoverTile(null));
+  library.addEventListener('focusin', (e) => hoverTile(tiles.find((t) => t.el === e.target) ?? null));
+  library.addEventListener('focusout', (e) => { if (!library.contains(e.relatedTarget)) hoverTile(null); });
+  reducedMotion.addEventListener('change', () => reducedMotion.matches && stopLivePreview());
 }
 
 // ---- look: arcade or plain, remembered in the browser ----
@@ -67,19 +170,23 @@ function setLook(isArcade) {
   drawLauncherPreviews();
 }
 
-let tiles = []; // { canvas, objects }
+let tiles = []; // { entry, el, canvas, objects }
+let bound = false;
 
 /** Fills the Games and Apps columns from the catalog (src/launcher/). onPlay(entry) starts one. */
 export function renderLauncher(entries, onPlay) {
+  stopLivePreview();
   tiles = [];
   const tile = (e) => {
     const canvas = h('canvas', { class: 'launcher-screen', 'aria-hidden': 'true' });
-    tiles.push({ canvas, objects: previewObjects(e) });
-    return h('button', { class: 'launcher-tile', onclick: () => onPlay(e) },
+    const el = h('button', { class: 'launcher-tile', onclick: () => { stopLivePreview(); onPlay(e); } },
       h('span', { class: 'launcher-screen-wrap' }, canvas),
       h('strong', {}, e.title),
       h('span', { class: 'launcher-desc' }, e.description));
+    tiles.push({ entry: e, el, canvas, objects: previewObjects(e) });
+    return el;
   };
+  if (!bound) { bindLivePreview(); bound = true; }
   $('#launcher-games').replaceChildren(...entries.filter((e) => e.kind === 'game').map(tile));
   $('#launcher-apps').replaceChildren(...entries.filter((e) => e.kind === 'app').map(tile));
   let saved = null;
@@ -102,7 +209,7 @@ function fitRows() {
 export function drawLauncherPreviews() {
   if (!$('#launcher').clientWidth) return; // hidden: done when it is shown
   fitRows();
-  requestAnimationFrame(() => tiles.forEach((t) => drawPreview(t.canvas, t.objects)));
+  requestAnimationFrame(() => tiles.forEach((t) => t !== live?.tile && drawPreview(t.canvas, t.objects)));
 }
 
 /** Locked until a DualPanto is connected: the tiles can't be reached, the overlay says why. */
